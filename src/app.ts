@@ -17,7 +17,7 @@ import {
 } from './db.ts';
 import { join } from 'path';
 import {
-  blockedWithoutReason, blockedOnPromotion, promotionWithOpenSteps, qaClaimedAsBuild, blockedByCut, waitingOnNothingLive, qaWithoutOpenSteps, titleWarning, recommendationRefusal, lacksRecommendation, MISSING_RECOMMENDATION,
+  blockedWithoutReason, blockedOnPromotion, promotionWithOpenSteps, promotionWithFails, qaClaimedAsBuild, blockedByCut, waitingOnNothingLive, qaWithoutOpenSteps, titleWarning, recommendationRefusal, lacksRecommendation, MISSING_RECOMMENDATION,
   convertRecommendedSuffix, noOptionsWarning, recommendedInTextWarning, unownedStepsWarning, auditItems,
   wallOfTextWarning, escapedNewlineWarning, pointerOptionWarning, refLinkWarning,
   questionWithoutRecommendation, emptyQuestionSetWarning, longQuestionSetHint, questionFormatFindings,
@@ -859,7 +859,7 @@ async function handleApi(store: Store, opts: HandlerOptions, req: Request, url: 
         for (const item of created) {
           const warning = blockedWithoutReason(item);
           if (warning) warnings.push(warning);
-          warnings.push(...statusWarnings(store, item.status, item));
+          for (const w of statusWarnings(store, item.status, item, parsed[created.indexOf(item)]?.blockedBy)) warnings.push(parsed.length > 1 ? `"${item.title}": ${w}` : w);
           const titleWarn = titleWarning(item);
           if (titleWarn) warnings.push(titleWarn);
           const ownerWarn = unownedStepsWarning(item);
@@ -1183,6 +1183,7 @@ function statusWarnings(store: Store, before: Status, item: Item, sentBlockedBy?
     qaWithoutOpenSteps(item),
     qaClaimedAsBuild(before, item),
     promotionWithOpenSteps(item),
+    promotionWithFails(item),
     blockedOnPromotion(item),
     waitingOnNothingLive(item, store.linkedItems(item.blockedBy))?.message,
   ].filter(Boolean) as string[];

@@ -88,6 +88,53 @@ describe('a QA round that is running', () => {
   });
 });
 
+describe('findings of the v29 review', () => {
+  test('a failed step is warned on the way to a promotion, and never recommended one', async () => {
+    const it = await make({ title: 'Ship it', status: 'needs-qa', checks: steps('agent') });
+    await record(it.id, 's1', { result: 'fail', note: 'broken' });
+    const v = (await read(it.id)).item.version;
+    const held = await api('PATCH', `/api/items/${it.id}`, { status: 'blocked', blockedBy: 'release 2.0', actor: 'b', ifVersion: v });
+    expect(held.json.warning).toBeUndefined();
+    const res = await api('PATCH', `/api/items/${it.id}`, { status: 'awaiting-production', actor: 'b', ifVersion: held.json.item.version });
+    expect(String(res.json.warning)).toContain('1 of 1 steps failed');
+  });
+
+  test('taking a result back takes accepted work out of the release queue', async () => {
+    const it = await make({ title: 'Ship it', status: 'awaiting-production', checks: [{ id: 's1', label: 'Look', result: 'pass' }] });
+    const res = await api('PATCH', `/api/items/${it.id}/checks/s1`, { result: '' });
+    expect(res.json.item.status).toBe('needs-qa');
+  });
+
+  test('a person\'s note on a step leaves the round with the runner', async () => {
+    const it = await make({ title: 'Check it', status: 'needs-qa', checks: steps('human', 'human') });
+    await record(it.id, 's1');
+    const res = await api('PATCH', `/api/items/${it.id}/checks/s2`, { note: 'look at the header' });
+    expect(res.json.item).toMatchObject({ status: 'in-qa', updatedBy: 'qa', updatedSession: 'aaaa1111' });
+  });
+
+  test('another runner\'s earlier result does not hold a mixed round', async () => {
+    const it = await make({ title: 'Check it', status: 'needs-qa', checks: steps('human', 'agent', 'human') });
+    await record(it.id, 's1', { actor: 'first' });
+    expect((await record(it.id, 's2', { actor: 'second' })).status).toBe('needs-qa');
+  });
+
+  test('a token that only starts like a ref links nothing; a former key links under the name it was written with', async () => {
+    const one = await make({ title: 'Phase one', status: 'in-progress' });
+    const no = await make({ title: 'A', status: 'blocked', blockedBy: `${one.ref}-backup` });
+    expect((await read(no.id)).links.waitsOn).toEqual([]);
+    const old = await make({ title: 'B', status: 'blocked', blockedBy: `${one.ref} merged` });
+    store.setProjectKey('demo', 'NEW');
+    expect((await read(old.id)).links.waitsOn).toEqual([{ ref: 'WB-NEW-1', title: 'Phase one', status: 'in-progress', named: 'WB-DEMO-1' }]);
+    const page = await renderPage(handler, 'item.html', `/p/demo/i/${old.id}`);
+    expect(page.byId('links').byClass('blocked-line')[0].textContent).toBe('Blocked by: WB-DEMO-1 Working merged');
+  });
+
+  test('a create whose blockedBy is cut says so', async () => {
+    const res = await api('POST', '/api/projects/demo/items', { title: 'Release', status: 'blocked', blockedBy: 'x'.repeat(BLOCKED_BY_LIMIT + 1) });
+    expect(JSON.stringify(res.json.warnings)).toContain('was cut at');
+  });
+});
+
 describe('accepted work waiting for a promotion', () => {
   for (const status of ['awaiting-test', 'awaiting-production']) {
     test(`${status} is clean when every step has a result, and warned when one does not`, async () => {

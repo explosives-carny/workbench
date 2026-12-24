@@ -59,6 +59,7 @@ wb audit [slug]                                    GET  /api/projects/<slug>/aud
 wb ask <slug> '[{"title":"…?","context":"…","options":["A","B"],"recommended":["B"],"labels":["…"],"clientId":"…"}]'
                                                    POST /api/projects/<slug>/items     — an array files a set; clientId makes a retry safe
 wb claim <id> "what I am about to do"              PATCH /api/items/<id> {"status":"in-progress","actor":"<you>","session":"<id>","ifVersion":N} + a message
+                                                   …with "status":"in-qa" when what you claim is its open QA steps
 wb reply <id> "…"                                  POST /api/items/<id>/messages {"who":"agent","actor":"<you>","session":"<id>","text":"…"}
 wb reply <id> "Landed: …" --status complete        …same, with "status" — a reply that FINISHES work must carry one
 wb status <id> <status>                            PATCH /api/items/<id> {"status":"…","actor":"<you>","ifVersion":N}
@@ -231,8 +232,10 @@ deploy — the normal case for a pull request into their repository — it is
 worker who cannot merge records that step as `skip` with a note; the round
 still finishes and comes back at `received`, and the builder asks for the
 merge from there. If **you**
-still own landing it (CI is running, you will deploy after lunch), it is
-`received`, and the thread says what it waits on. Twenty-two built items were
+still own landing it and it has no accepted QA yet (CI is running, you will
+open it for QA after lunch), it is `received`, and the thread says what it waits
+on. Once QA is accepted and only the promotion is left, it is `awaiting-test` or
+`awaiting-production`, whoever does the promoting. Twenty-two built items were
 once filed at `received` under the old wording, and the board read as though
 nothing had happened.
 

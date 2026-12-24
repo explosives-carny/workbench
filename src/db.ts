@@ -1434,10 +1434,11 @@ export function inferBodyFormat(body: string | undefined | null): 'text' | 'mark
 }
 
 /** An item as a link to it needs it: what it is called and where it stands. */
-export type LinkedItem = { ref: string | null; title: string; status: Status };
+export type LinkedItem = { ref: string | null; title: string; status: Status; named?: string };
 
-// A ref inside a sentence. resolveItem decides whether it is a real one.
-const REF_IN_TEXT = /\bWB-[A-Z0-9]+-\d+\b/gi;
+// A ref inside a sentence, with the edges the pages use (REF in public/md.js):
+// "WB-DEMO-6-backup" names nothing. resolveItem decides whether it is a real one.
+const REF_IN_TEXT = /(?<![\w/-])WB-[A-Z][A-Z0-9]{1,4}-[1-9][0-9]*(?![\w-])/gi;
 
 /**
  * Where an item stands after one step of an unfinished round was recorded.
@@ -1445,7 +1446,7 @@ const REF_IN_TEXT = /\bWB-[A-Z0-9]+-\d+\b/gi;
  * An agent recording a step IS the round running, so `needs-qa` becomes `in-qa`
  * without a second call to remember. The one exception is a mixed round: an
  * agent that ran only its own steps and left the person's has nothing left to
- * do, so the item goes back to waiting on the person. An agent that has already
+ * do, so the item goes back to waiting on the person. An agent that has itself
  * recorded one of the person's steps is running the whole round and keeps it.
  *
  * A person ticking steps on the page moves nothing: they can see their own
@@ -1460,7 +1461,7 @@ export function qaStatusAfterStep(
   if (!QA_STATUSES.includes(status) || !patch.result || !patch.by || patch.by === 'you') return status;
   const isPersons = (c: Check) => c.owner !== 'agent';
   const step = checks.find((c) => c.id === checkId)!;
-  const agentRunsPersonsSteps = checks.some((c) => isPersons(c) && c.result && c.by && c.by !== 'you');
+  const agentRunsPersonsSteps = checks.some((c) => isPersons(c) && c.result && c.by === patch.by);
   const onlyPersonsLeft = checks.every((c) => c.result || isPersons(c));
   return !isPersons(step) && onlyPersonsLeft && !agentRunsPersonsSteps ? 'needs-qa' : 'in-qa';
 }
@@ -1777,7 +1778,10 @@ export class Store {
     const out = new Map<string, LinkedItem>();
     for (const [token] of String(text || '').matchAll(REF_IN_TEXT)) {
       const hit = this.resolveItem(token);
-      if (hit) out.set(hit.id, { ref: hit.ref, title: hit.title, status: hit.status });
+      if (!hit) continue;
+      // `named` only when the text uses a former key, so a page can match its own token.
+      const named = token.toUpperCase();
+      out.set(hit.id, { ref: hit.ref, title: hit.title, status: hit.status, ...(named === hit.ref ? {} : { named }) });
     }
     return [...out.values()];
   }
@@ -2023,7 +2027,13 @@ export class Store {
     }
     this.db
       .query('UPDATE items SET checks = ?, updated_at = ?, updated_by = ?, updated_session = ?, version = version + 1 WHERE id = ?')
-      .run(JSON.stringify(checks), now(), patch.by || '', patch.session || '', itemId);
+      .run(
+        JSON.stringify(checks), now(),
+        // On a running round these two say who is running it. A person ticking or
+        // annotating one step does not take the round over; the step keeps their name.
+        ...(current.status === 'in-qa' && (!patch.by || patch.by === 'you') ? [current.updatedBy, current.updatedSession] : [patch.by || '', patch.session || '']),
+        itemId
+      );
     // The last pass signs the item off. QA used to end in a status nobody had
     // set: every step recorded pass and the item sat at `needs-qa`, reading as
     // waiting on the human, until somebody noticed and moved it by hand. Sign-off
@@ -2051,9 +2061,13 @@ export class Store {
           ? `All ${checks.length} steps passed — signed off by ${by}. Back to the builder to set where it stands: awaiting-test, awaiting-production or complete.`
           : `QA round finished by ${by}: ${count('pass')} pass, ${count('fail')} fail, ${count('skip')} skip. Not signed off. Back to the builder to review the results.`,
       });
+    } else if (recording && before.result && !next.result && PROMOTION_STATUSES.includes(current.status)) {
+      // A result taken back is a sign-off taken back: not accepted, so not waiting
+      // for a promotion.
+      this.db.query("UPDATE items SET status = 'needs-qa' WHERE id = ?").run(itemId);
     } else if (recording && isWorkKind(current.kind)) {
-      const next = qaStatusAfterStep(current.status, checks, checkId, patch);
-      if (next !== current.status) this.db.query('UPDATE items SET status = ? WHERE id = ?').run(next, itemId);
+      const moved = qaStatusAfterStep(current.status, checks, checkId, patch);
+      if (moved !== current.status) this.db.query('UPDATE items SET status = ? WHERE id = ?').run(moved, itemId);
     }
     return this.getItem(itemId);
   }

@@ -288,7 +288,7 @@ window.WB = (function () {
   // passes the ones it knows and a ref it cannot place stays a plain link.
   function linkLines(item, links) {
     const known = {};
-    for (const l of (links && links.waitsOn) || []) if (l.ref) known[l.ref] = l;
+    for (const l of (links && links.waitsOn) || []) if (l.ref) known[l.named || l.ref] = l;
     const back = (links && links.waitedOnBy) || [];
     const lines = [];
     const line = (label, status, content) => {

@@ -55,6 +55,7 @@
       WB.localToday(), item.dueAt, item.priority,
       item.ref, item.version, item.status, item.choice, (item.messages || []).length, item.body.length,
       (item.checks || []).map((c) => c.id + c.result + c.note).join('|'),
+      links,
       (item.questions || []).map((q) => q.id + q.choice + q.answer + q.at).join('|'),
     ]);
   }

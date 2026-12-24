@@ -163,7 +163,7 @@
   // The same links the item page gets from the server, worked out from the rows
   // already here; a ref on another project stays a plain link.
   function linksOnBoard(item) {
-    const names = (text) => (String(text || '').toUpperCase().match(/\bWB-[A-Z0-9]+-\d+\b/g) || []);
+    const names = (text) => (String(text || '').toUpperCase().match(new RegExp(window.MD.REF.source, 'gi')) || []);
     const named = names(item.blockedBy);
     return {
       waitsOn: items.filter((i) => i.ref && named.includes(i.ref)),

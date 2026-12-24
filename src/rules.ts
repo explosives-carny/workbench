@@ -33,7 +33,7 @@ export function qaWithoutOpenSteps(item: { kind: Kind; status: Status; checks: {
 // waits on a person, a device or another item.
 const PROMOTION_WORDS = /\b(releases?|promot(e|ed|ion)|production|deploy(ed|ment)?)\b/i;
 export function blockedOnPromotion(item: { kind: Kind; status: Status; blockedBy: string; checks: { result?: string | null }[] }): string | undefined {
-  if (!isWorkKind(item.kind) || item.status !== 'blocked' || !item.checks.length || item.checks.some((c) => !c.result)) return undefined;
+  if (!isWorkKind(item.kind) || item.status !== 'blocked' || !item.checks.length || item.checks.some((c) => !c.result || c.result === 'fail')) return undefined;
   if (!PROMOTION_WORDS.test(item.blockedBy)) return undefined;
   return 'QA is finished and this waits only on a promotion — use "awaiting-test" or "awaiting-production". Keep "blocked" if it waits on something else.';
 }
@@ -70,6 +70,14 @@ export function promotionWithOpenSteps(item: { kind: Kind; status: Status; check
   const open = item.checks.filter((c) => !c.result).length;
   if (!open) return undefined;
   return `status is "${item.status}", which says QA is accepted, but ${open} of ${item.checks.length} steps have no result — "needs-qa" until they do`;
+}
+
+// A failed step is not acceptance by itself. Warned on the write only, and never
+// audited: a person may accept a fail, and the thread is where that is said.
+export function promotionWithFails(item: { kind: Kind; status: Status; checks: { result?: string | null }[] }): string | undefined {
+  if (!isWorkKind(item.kind) || !PROMOTION_STATUSES.includes(item.status)) return undefined;
+  const fails = item.checks.filter((c) => c.result === 'fail').length;
+  return fails ? `status is "${item.status}", which says QA is accepted, but ${fails} of ${item.checks.length} steps failed — fix and re-run them, or say in the thread who accepted it` : undefined;
 }
 
 // `in-progress` is building; running the QA steps is `in-qa`. Warned when a

@@ -140,13 +140,16 @@ async function readBodyArg(arg: string | undefined): Promise<any> {
 // The read-then-write every status change needs, done here so no caller
 // forgets it. One retry on 409, onto the live item's version; a second refusal
 // is reported, not overwritten.
-async function patchItem(id: string, patch: Record<string, unknown>, who: string): Promise<any> {
+// `patch` may be worked out from the item, and is worked out again on the retry,
+// so a choice made from one version is never written over another.
+async function patchItem(id: string, patch: Record<string, unknown> | ((item: any) => Record<string, unknown>), who: string): Promise<any> {
+  const fields = (item: any) => (typeof patch === 'function' ? patch(item) : patch);
   const path = `/api/items/${encodeURIComponent(id)}`;
   const current = await call('GET', path);
   if (!current.json.ok) fail(current.json.error);
-  let attempt = await call('PATCH', path, { ...patch, actor: who, session: session(), ifVersion: current.json.item.version });
+  let attempt = await call('PATCH', path, { ...fields(current.json.item), actor: who, session: session(), ifVersion: current.json.item.version });
   if (attempt.status === 409) {
-    attempt = await call('PATCH', path, { ...patch, actor: who, session: session(), ifVersion: attempt.json.item.version });
+    attempt = await call('PATCH', path, { ...fields(attempt.json.item), actor: who, session: session(), ifVersion: attempt.json.item.version });
     if (attempt.status === 409) fail(`item ${id} changed twice while writing; read it and decide: ${JSON.stringify(attempt.json.item.status)} by ${attempt.json.item.updatedBy}`);
   }
   if (!attempt.json.ok) fail(attempt.json.error);
@@ -479,10 +482,13 @@ async function main() {
     const who = await actor(flags);
     // Claiming a round is not claiming a build: an item waiting for QA with steps
     // still open is claimed as `in-qa`, so nobody has to pick the right word.
-    const { json } = await call('GET', `/api/items/${encodeURIComponent(id)}`);
-    if (!json.ok) fail(json.error);
-    const runsQa = ['needs-qa', 'in-qa'].includes(json.item.status) && (json.item.checks || []).some((c: any) => !c.result);
-    const item = await patchItem(id, { status: runsQa ? 'in-qa' : 'in-progress' }, who);
+    let first = '';
+    const item = await patchItem(id, (it) => {
+      const runsQa = ['needs-qa', 'in-qa'].includes(it.status) && (it.checks || []).some((c: any) => !c.result);
+      if (first === 'in-qa' && !runsQa) fail(`the QA round on ${id} finished while you were claiming it; read it before going on`);
+      first = runsQa ? 'in-qa' : 'in-progress';
+      return { status: first };
+    }, who);
     const text = args.slice(1).join(' ') || 'Picking this up.';
     await call('POST', `/api/items/${encodeURIComponent(id)}/messages`, { who: 'agent', actor: who, session: session(), text: `Picking this up: ${text}` });
     out(flags, `${item.status} v${item.version}  ${item.title}`, item);
