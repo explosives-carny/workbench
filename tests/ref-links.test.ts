@@ -132,9 +132,9 @@ describe('server: writes warn, the audit lists, /i/<ref> redirects', () => {
     return { status: res.status, json, text, headers: res.headers };
   };
 
-  test('the contract is v29', async () => {
-    expect(CONTRACT_VERSION).toBe('29');
-    expect((await call('GET', '/api')).json.contractVersion).toBe('29');
+  test('the contract is v30', async () => {
+    expect(CONTRACT_VERSION).toBe('30');
+    expect((await call('GET', '/api')).json.contractVersion).toBe('30');
     expect((await call('GET', '/api')).json.routes.some((r: string) => r.includes('/i/<id-or-ref>'))).toBe(true);
   });
 

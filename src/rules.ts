@@ -52,7 +52,7 @@ export function blockedByCut(sent: unknown): string | undefined {
 // so the finished case asks for a look and does not say the status is wrong.
 const NOT_NOW: Status[] = ['planned', 'deferred'];
 export function waitingOnNothingLive(item: { kind: Kind; status: Status }, waitsOn: LinkedItem[]): Finding | undefined {
-  if (!isWorkKind(item.kind) || !['blocked', 'planned'].includes(item.status) || !waitsOn.length) return undefined;
+  if (!isWorkKind(item.kind) || !['blocked', 'planned', ...PROMOTION_STATUSES].includes(item.status) || !waitsOn.length) return undefined;
   const names = waitsOn.map((l) => l.ref).join(', ');
   if (waitsOn.every((l) => FINISHED.includes(l.status))) {
     return { rule: 'waits-on-finished-work', message: `everything it names is finished (${names}) — move it on, or say in blockedBy what it still waits for` };
@@ -70,6 +70,13 @@ export function promotionWithOpenSteps(item: { kind: Kind; status: Status; check
   const open = item.checks.filter((c) => !c.result).length;
   if (!open) return undefined;
   return `status is "${item.status}", which says QA is accepted, but ${open} of ${item.checks.length} steps have no result — "needs-qa" until they do`;
+}
+
+// Accepted work has to say how it ships, or nobody can tell which release to
+// look at and nothing moves it on when that release is live.
+export function promotionWithoutCarrier(item: { kind: Kind; status: Status; blockedBy: string }): string | undefined {
+  if (!isWorkKind(item.kind) || !PROMOTION_STATUSES.includes(item.status) || String(item.blockedBy || '').trim()) return undefined;
+  return `status is "${item.status}" but nothing says what carries it — name the release item in blockedBy (\`wb await <ref> <release ref>\`)`;
 }
 
 // A failed step is not acceptance by itself. Warned on the write only, and never
@@ -374,6 +381,7 @@ export function auditItem(item: Item, linked: (text: string) => LinkedItem[] = (
   const idle = waitingOnNothingLive(item, linked(item.blockedBy));
   if (idle) out.push(idle);
   add('promotion-with-open-steps', promotionWithOpenSteps(item));
+  add('promotion-without-carrier', promotionWithoutCarrier(item));
   add('title-reads-like-a-body', titleWarning(item));
   add('context-wall-of-text', wallOfTextWarning('context', item.context));
   add('context-escaped-newlines', escapedNewlineWarning('context', item.context));

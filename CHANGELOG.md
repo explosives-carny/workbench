@@ -2,10 +2,19 @@
 
 ## Unreleased
 
+- Accepted work says how it ships. An item at **Awaiting promotion** shows
+  **Ships with** and the release that carries it, with that release's status,
+  and the release lists everything it ships. The version shows as a label on
+  each row; click it to see that release alone. When a release is live, one
+  command completes everything it carried (contract v30).
+- An open board tab now refreshes itself after the board is updated, unless
+  you are typing in it. Before, a tab opened before an update kept the old page
+  and hid every item at a status that page did not know. An item whose status
+  a page does not know now shows under **Other**.
 - On a board, an item's labels now start at the left, under its number.
 - The board now says what each kind of waiting is. **QA running** marks an item
   whose steps somebody is working through right now; it turns on by itself when
-  an agent records a step. **Awaiting test** and **Awaiting production** mark
+  an agent records a step. **Awaiting test** and **Awaiting promotion** mark
   accepted work that only needs its promotion. **Planned** marks agreed future
   work, in its own group under Open. **Blocked** is left for work in hand with
   something outside in the way.

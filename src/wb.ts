@@ -210,6 +210,9 @@ const HELP = `wb — the workbench board from a shell (${BASE})
   wb status <id|ref> <status>              change the status (reads the version, retries once on 409)
   wb block <id|ref> <what it waits on>     set status blocked and blockedBy (reads the version, retries once on 409)
   wb plan <id|ref> [<what it comes after>] set status planned: agreed future work, not being done now
+  wb await <id|ref> <release ref> [--test] accepted: set awaiting-production (or awaiting-test) and name the release item that
+                                           carries it; a version label on that item (2.4.0) is copied
+  wb promoted <release ref>                it is live: move every item it carried to complete
   wb due <id|ref> <YYYY-MM-DD|none>        to-dos only: set or clear the due date (status is untouched)
   wb priority <id|ref> <high|medium|low|none>  to-dos only: set or clear the priority (p1|p2|p3 also work)
   wb todo <slug> <title> [--due YYYY-MM-DD] [--priority high|medium|low]   add a to-do to a to-do project
@@ -254,7 +257,7 @@ async function main() {
     if (!json.ok) fail(json.error);
     const lines = json.projects.map((p: any) => p.mode === 'todo'
       ? `${p.slug.padEnd(24)} ${(p.key || '-').padEnd(6)} to-do list  open ${p.counts.todo}  deferred ${p.counts.deferred}`
-      : `${p.slug.padEnd(24)} ${(p.key || '-').padEnd(6)} decision ${p.counts['needs-decision']}  qa ${p.counts['needs-qa']}  running ${p.counts['in-qa']}  received ${p.counts.received}  working ${p.counts['in-progress']}  awaiting test ${p.counts['awaiting-test']}  awaiting production ${p.counts['awaiting-production']}  ${p.repos?.length ? `repos: ${p.repos.join(', ')}` : ''}`);
+      : `${p.slug.padEnd(24)} ${(p.key || '-').padEnd(6)} decision ${p.counts['needs-decision']}  qa ${p.counts['needs-qa']}  running ${p.counts['in-qa']}  received ${p.counts.received}  working ${p.counts['in-progress']}  awaiting test ${p.counts['awaiting-test']}  awaiting promotion ${p.counts['awaiting-production']}  ${p.repos?.length ? `repos: ${p.repos.join(', ')}` : ''}`);
     out(flags, lines.join('\n') || '(no projects)', json.projects);
     return;
   }
@@ -321,7 +324,7 @@ async function main() {
       i.priority ? `priority: ${priorityWord(i.priority)}` : null,
       i.options?.length ? `options: ${i.options.join(' | ')}` : null,
       i.recommended?.length ? `recommended: ${i.recommended.join(' | ')}` : null,
-      i.blockedBy && i.status === 'blocked' ? `blocked by: ${i.blockedBy}` : i.blockedBy && i.status === 'planned' ? `after:   ${i.blockedBy}` : null,
+      i.blockedBy && i.status === 'blocked' ? `blocked by: ${i.blockedBy}` : i.blockedBy && i.status === 'planned' ? `after:   ${i.blockedBy}` : i.blockedBy && String(i.status).startsWith('awaiting-') ? `ships with: ${i.blockedBy}` : null,
       ...['waitsOn', 'waitedOnBy'].map((k) => json.links?.[k]?.length ? `${k === 'waitsOn' ? 'names' : 'waited on by'}: ${json.links[k].map((l: any) => `${l.ref} (${l.status})`).join(', ')}` : null),
       i.choice ? `choice:  ${i.choice}` : null,
       `context: ${i.context}`,
@@ -474,6 +477,45 @@ async function main() {
     const after = args.slice(1).join(' ');
     const item = await patchItem(id, { status: 'planned', ...(after ? { blockedBy: after } : {}) }, await actor(flags));
     out(flags, `${item.status} v${item.version}  ${item.title}${item.blockedBy ? `  after: ${item.blockedBy}` : ''}`, item);
+    return;
+  }
+
+  // How accepted work ships (contract v30): it names the release item, and one
+  // command moves everything on when that release is live.
+  if (cmd === 'await') {
+    const usage = 'usage: wb await <id|ref> <release ref> [--test]';
+    const id = args[0] || fail(usage);
+    const found = await call('GET', `/api/items/${encodeURIComponent(args[1] || fail(usage))}`);
+    if (!found.json.ok) fail(found.json.error);
+    const carrier = found.json.item;
+    if (!carrier.ref) fail(`"${carrier.title}" has no ref to name; give its project a key first`);
+    const isVersion = (l: string) => /^v?\d+(\.\d+)+$/.test(l);
+    const version = (carrier.labels || []).filter(isVersion);
+    const item = await patchItem(id, (it) => ({
+      status: flags.test ? 'awaiting-test' : 'awaiting-production',
+      blockedBy: carrier.ref,
+      // Moved to another release: the old version label goes.
+      ...(version.length ? { labels: [...version, ...(it.labels || []).filter((l: string) => !isVersion(l))] } : {}),
+    }), await actor(flags));
+    out(flags, `${item.status} v${item.version}  ${item.title}  ships with: ${carrier.ref}${version.length ? ` (${version.join(', ')})` : ''}`, item);
+    return;
+  }
+
+  if (cmd === 'promoted') {
+    const ref = args[0] || fail('usage: wb promoted <release ref>');
+    const { json } = await call('GET', `/api/items/${encodeURIComponent(ref)}`);
+    if (!json.ok) fail(json.error);
+    const who = await actor(flags);
+    const moved: any[] = [];
+    for (const link of json.links.waitedOnBy.filter((l: any) => l.status.startsWith('awaiting-'))) {
+      // Read again under the write: an item taken back in the meantime is left alone.
+      const now = await call('GET', `/api/items/${encodeURIComponent(link.ref)}`);
+      if (!now.json.item?.status.startsWith('awaiting-')) continue;
+      const res = await call('POST', `/api/items/${encodeURIComponent(link.ref)}/messages`, { who: 'agent', actor: who, session: session(), status: 'complete', text: `Live with ${json.item.ref}.` });
+      if (!res.json.ok) fail(`${link.ref}: ${res.json.error}`);
+      moved.push({ ref: link.ref, title: link.title });
+    }
+    out(flags, moved.length ? moved.map((m) => `complete  ${m.ref}  ${m.title}`).join('\n') : `nothing awaiting names ${json.item.ref}`, moved);
     return;
   }
 
