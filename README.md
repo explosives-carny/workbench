@@ -92,8 +92,8 @@ it*: **Decision** (yours, and nothing is built yet), **QA** (yours, the work is
 built and needs checking), **QA running**
 (somebody is running those steps now), **Received** (the agent has it),
 **Working** (an agent is on it now), **Blocked** (in hand, with something outside
-in the way), **Awaiting test** and **Awaiting production** (accepted, only the
-promotion is left), **Planned** (agreed, not now), **Deferred** (parked
+in the way), **Awaiting test** and **Awaiting promotion** (accepted, only the
+promotion is left; the item names the release that ships it), **Planned** (agreed, not now), **Deferred** (parked
 on purpose, waiting on neither), **Complete**, **Cancelled** (decided against,
 will not be done — it files with the finished work).
 

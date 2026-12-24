@@ -107,7 +107,7 @@ export const STATUS_LABELS: Record<Status, string> = {
   'in-progress': 'Working',
   'blocked': 'Blocked',
   'awaiting-test': 'Awaiting test',
-  'awaiting-production': 'Awaiting production',
+  'awaiting-production': 'Awaiting promotion',
   planned: 'Planned',
   todo: 'To do',
   'deferred': 'Deferred',
@@ -1787,8 +1787,8 @@ export class Store {
   }
 
   /**
-   * The other end of the same links: blocked and planned items whose blockedBy
-   * names this one. Derived on read, so the two ends cannot disagree. LIKE only
+   * The other end of the same links: blocked, planned and accepted items whose
+   * blockedBy names this one (an accepted item names the release that carries it). Derived on read, so the two ends cannot disagree. LIKE only
    * narrows the rows; the exact match is by resolved ref, because WB-DEMO-1 is
    * inside WB-DEMO-14 and a former key names the same item.
    */
@@ -1796,7 +1796,7 @@ export class Store {
     const parsed = item.ref ? parseRef(item.ref) : null;
     if (!parsed) return [];
     const rows: any[] = this.db
-      .query("SELECT id, blocked_by FROM items WHERE status IN ('blocked', 'planned') AND id != ? AND blocked_by LIKE ? ORDER BY project_id != ?, project_id, seq")
+      .query("SELECT id, blocked_by FROM items WHERE status IN ('blocked', 'planned', 'awaiting-test', 'awaiting-production') AND id != ? AND blocked_by LIKE ? ORDER BY project_id != ?, project_id, seq")
       .all(item.id, `%-${parsed.seq}%`, item.projectId);
     return rows
       .filter((r) => this.linkedItems(r.blocked_by).some((l) => l.ref === item.ref))

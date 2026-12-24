@@ -16,7 +16,7 @@ window.WB = (function () {
     'blocked': 'Blocked',
     // QA accepted; only the promotion is left (contract v29).
     'awaiting-test': 'Awaiting test',
-    'awaiting-production': 'Awaiting production',
+    'awaiting-production': 'Awaiting promotion',
     // Agreed future work, not being done now (contract v29).
     planned: 'Planned',
     // A to-do's open state, on a to-do project only (contract v18).
@@ -75,12 +75,38 @@ window.WB = (function () {
     return all - ((qaCounts && qaCounts.waitingOnAgent) || 0);
   }
 
+  // A tab left open across an update runs the old page against the new board: a
+  // status added since has no name, no filter and no group there. So the page
+  // reloads itself once the board's build changes — but never over something
+  // half-typed: it waits, and the next poll asks again.
+  let build = null;
+  // Fields a person typed in. The page fills fields itself too, so a value alone
+  // says nothing.
+  const typed = new Set();
+  // app.js is also loaded outside a page, for its pure helpers.
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('input', (e) => typed.add(e.target), true);
+  }
+  function noteBuild(now) {
+    if (!now) return;
+    if (build === null) { build = now; return; }
+    if (now !== build && !hasUnsavedText()) window.location.reload();
+  }
+  function hasUnsavedText() {
+    const el = document.activeElement;
+    if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return true;
+    if (document.querySelector('dialog[open]')) return true;
+    if (window.WB.unsaved && window.WB.unsaved()) return true;
+    return [...typed].some((f) => f.isConnected && String(f.value || '').trim());
+  }
+
   async function req(method, path, body) {
     const res = await fetch(path, {
       method,
       headers: body === undefined ? undefined : { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    if (method === 'GET') noteBuild(res.headers.get('x-board-build'));
     let data = null;
     try {
       data = await res.json();
@@ -299,9 +325,11 @@ window.WB = (function () {
     };
     if (item.blockedBy && item.status === 'blocked') line('Blocked by', 'blocked', renderBlockedBy(item.blockedBy, known));
     if (item.blockedBy && item.status === 'planned') line('After', 'planned', renderBlockedBy(item.blockedBy, known));
-    for (const [status, label] of [['blocked', 'Blocks'], ['planned', 'Followed by']]) {
-      const refs = back.filter((l) => l.status === status && l.ref).map((l) => l.ref);
-      if (refs.length) line(label, status, renderBlockedBy(refs.join(', ')));
+    const awaiting = ['awaiting-test', 'awaiting-production'];
+    if (item.blockedBy && awaiting.includes(item.status)) line('Ships with', item.status, renderBlockedBy(item.blockedBy, known));
+    for (const [statuses, label] of [[['blocked'], 'Blocks'], [['planned'], 'Followed by'], [awaiting, 'Ships']]) {
+      const refs = back.filter((l) => statuses.includes(l.status) && l.ref).map((l) => l.ref);
+      if (refs.length) line(label, statuses[statuses.length - 1], renderBlockedBy(refs.join(', ')));
     }
     return lines;
   }

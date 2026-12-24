@@ -15,9 +15,10 @@ import {
   isWorkKind, checkQuestionSet, buildQuestions, type QuestionInput,
   type Status, type ItemInput, type Project, type Kind, type Item,
 } from './db.ts';
+import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import {
-  blockedWithoutReason, blockedOnPromotion, promotionWithOpenSteps, promotionWithFails, qaClaimedAsBuild, blockedByCut, waitingOnNothingLive, qaWithoutOpenSteps, titleWarning, recommendationRefusal, lacksRecommendation, MISSING_RECOMMENDATION,
+  blockedWithoutReason, blockedOnPromotion, promotionWithOpenSteps, promotionWithoutCarrier, promotionWithFails, qaClaimedAsBuild, blockedByCut, waitingOnNothingLive, qaWithoutOpenSteps, titleWarning, recommendationRefusal, lacksRecommendation, MISSING_RECOMMENDATION,
   convertRecommendedSuffix, noOptionsWarning, recommendedInTextWarning, unownedStepsWarning, auditItems,
   wallOfTextWarning, escapedNewlineWarning, pointerOptionWarning, refLinkWarning,
   questionWithoutRecommendation, emptyQuestionSetWarning, longQuestionSetHint, questionFormatFindings,
@@ -32,7 +33,7 @@ import { ImageStore, ImageRefused, imageHeaders, imageTooLarge, MAX_IMAGE_REQUES
  * discovering it when a request is refused. The server keeps accepting older
  * spellings regardless; the number is for the writer, not the server.
  */
-export const CONTRACT_VERSION = '29';
+export const CONTRACT_VERSION = '30';
 
 export type HandlerOptions = {
   /** Directory the static UI is served from. */
@@ -1184,6 +1185,7 @@ function statusWarnings(store: Store, before: Status, item: Item, sentBlockedBy?
     qaClaimedAsBuild(before, item),
     promotionWithOpenSteps(item),
     promotionWithFails(item),
+    promotionWithoutCarrier(item),
     blockedOnPromotion(item),
     waitingOnNothingLive(item, store.linkedItems(item.blockedBy))?.message,
   ].filter(Boolean) as string[];
@@ -1197,7 +1199,28 @@ function itemsForAudit(store: Store, projectId: string) {
     (row.bodyFormat === 'markdown' && row.bodyLength && !finished.has(row.status) ? store.getItem(row.id) || row : row));
 }
 
+/** Changes when the contract or any page file does; every API answer carries it as `x-board-build`. */
+function buildId(publicDir: string): string {
+  const hash = new Bun.CryptoHasher('sha256').update(CONTRACT_VERSION);
+  for (const name of readdirSync(publicDir).sort()) {
+    const path = join(publicDir, name);
+    if (statSync(path).isFile()) hash.update(name).update(readFileSync(path));
+  }
+  return hash.digest('hex').slice(0, 12);
+}
+
 export function createHandler(store: Store, opts: HandlerOptions): (req: Request) => Promise<Response> {
+  const handle = createRoutes(store, opts);
+  const build = buildId(opts.publicDir);
+  return async function fetch(req: Request): Promise<Response> {
+    const res = await handle(req);
+    // An open tab compares this with the one it started with (public/app.js).
+    if (new URL(req.url).pathname.startsWith('/api/')) res.headers.set('x-board-build', build);
+    return res;
+  };
+}
+
+function createRoutes(store: Store, opts: HandlerOptions): (req: Request) => Promise<Response> {
   return async function fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
 

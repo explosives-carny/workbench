@@ -13,7 +13,7 @@
 // reader). Text that looks like a credential is replaced on the way out, and a
 // home-directory prefix is shortened to `~`, because a pasted thread is where a
 // token quoted in an agent's reply leaves the machine without anyone noticing.
-import { STATUS_LABELS, isAnswered, type Item, type Message, type Project, type Status } from './db.ts';
+import { STATUS_LABELS, PROMOTION_STATUSES, isAnswered, type Item, type Message, type Project, type Status } from './db.ts';
 
 /** What each status means to somebody who has never seen the board. */
 const STATUS_MEANING: Record<Status, string> = {
@@ -303,6 +303,7 @@ function standing(item: Item): string[] {
   const lines = ['## Where it stands', '', `- **Status:** ${STATUS_LABELS[item.status]}: ${STATUS_MEANING[item.status]}.`];
   if (item.status === 'blocked') lines.push(`- **Blocked by:** ${item.blockedBy || 'not stated'}`);
   else if (item.status === 'planned') { if (item.blockedBy) lines.push(`- **Comes after:** ${item.blockedBy}`); }
+  else if (PROMOTION_STATUSES.includes(item.status)) { if (item.blockedBy) lines.push(`- **Ships with:** ${item.blockedBy}`); }
   else if (item.blockedBy) lines.push(`- **Was blocked by:** ${item.blockedBy}`);
   if (item.choice) {
     lines.push(`- **Chosen so far:** ${item.choice}. A message from the person after that click overrides it.`);

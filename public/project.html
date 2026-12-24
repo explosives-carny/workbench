@@ -158,6 +158,7 @@
   // an agent's write can never take the sentence you are typing with it. This is
   // the failure the tool exists to stop repeating.
   const drafts = {};
+  WB.unsaved = () => Object.values(drafts).some((d) => String(d || '').trim());
   let deferred = null;
   let items = [];
   // The same links the item page gets from the server, worked out from the rows
@@ -167,7 +168,7 @@
     const named = names(item.blockedBy);
     return {
       waitsOn: items.filter((i) => i.ref && named.includes(i.ref)),
-      waitedOnBy: items.filter((i) => i.id !== item.id && (i.status === 'blocked' || i.status === 'planned') && names(i.blockedBy).includes(item.ref)),
+      waitedOnBy: items.filter((i) => i.id !== item.id && ['blocked', 'planned', 'awaiting-test', 'awaiting-production'].includes(i.status) && names(i.blockedBy).includes(item.ref)),
     };
   }
   // The project itself, for groupBy. Held rather than re-read per render.
@@ -846,6 +847,15 @@
   // standing over nothing, and no empty "Completed" while completed items are
   // filtered off.
   function groups(shown) {
+    const list = groupsFor(shown);
+    // An item no group claims still gets a row: a status this page does not know
+    // is a reason to look, never a reason to vanish.
+    const placed = new Set(list.flatMap((g) => g.items.map((i) => i.id)));
+    const rest = shown.filter((i) => !placed.has(i.id));
+    return rest.length ? list.concat([{ label: 'Other', items: rest }]) : list;
+  }
+
+  function groupsFor(shown) {
     const byActivity = (a, b) => lastActivity(b) - lastActivity(a);
     // Reference order: WB-DEMO-6, then 8, then 9. `seq` is the number the ref
     // is built from, so it sorts numerically where the rendered ref would sort

@@ -442,6 +442,7 @@ pre.doc {
 .ref-link { font-family: var(--mono); font-size: .94em; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 2px; }
 .ref-link:hover, .ref-link:focus-visible { color: var(--accent); text-decoration-color: currentColor; }
 .blocked-line.s-planned { color: var(--plan); }
+.blocked-line.s-awaiting-test, .blocked-line.s-awaiting-production { color: var(--aprod); }
 .blocked-ref, .ref-link.blocked-ref { color: inherit; text-decoration: underline; white-space: nowrap; }
 .link-status { font-family: var(--mono); font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; }
 .link-status.s-needs-decision { color: var(--you); }

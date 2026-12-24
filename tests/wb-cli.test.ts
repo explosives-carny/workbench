@@ -486,4 +486,19 @@ describe('wb questions, answer and show on a question set (v23)', () => {
     const audit = await wb('audit', 'demo');
     expect(audit.stdout).toContain('question-set-without-questions');
   });
+
+  test('await names the release and copies its version; promoted completes what it carried and nothing else', async () => {
+    const project = store.getProject('demo')!;
+    const release = store.createItem(project.id, { title: 'Release', status: 'blocked', blockedBy: 'QA', labels: ['release', '2.4.0'] } as any);
+    const a = store.createItem(project.id, { title: 'Ship me', labels: ['lists', '2.3.0'] } as any);
+    const b = store.createItem(project.id, { title: 'Still building', status: 'planned', blockedBy: release.ref } as any);
+    const set = await wb('await', a.ref!, release.ref!);
+    expect(set.stdout).toContain(`ships with: ${release.ref} (2.4.0)`);
+    expect(store.getItem(a.id)).toMatchObject({ status: 'awaiting-production', blockedBy: release.ref, labels: ['2.4.0', 'lists'] });
+    const done = await wb('promoted', release.ref!);
+    expect(done.stdout.trim()).toBe(`complete  ${a.ref}  Ship me`);
+    expect(store.getItem(a.id)!.status).toBe('complete');
+    expect(store.getItem(b.id)!.status).toBe('planned');
+    expect((await wb('await', a.ref!, 'WB-DEMO-9999')).code).not.toBe(0);
+  });
 });

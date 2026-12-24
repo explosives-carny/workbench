@@ -85,7 +85,7 @@ describe('needs-qa with no open steps', () => {
 
   test('awaiting production does not warn, and the audit lists only the needs-qa case', async () => {
     const item = await checkedIssue(['pass']);
-    const ok = await api('PATCH', `/api/items/${item.id}`, { status: 'awaiting-production', actor: 'builder', ifVersion: item.version });
+    const ok = await api('PATCH', `/api/items/${item.id}`, { status: 'awaiting-production', blockedBy: 'release 2.4.0', actor: 'builder', ifVersion: item.version });
     expect(ok.json.item.status).toBe('awaiting-production');
     expect(ok.json.warning).toBeUndefined();
     let audit = await api('GET', '/api/audit');

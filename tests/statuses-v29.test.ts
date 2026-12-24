@@ -143,7 +143,7 @@ describe('accepted work waiting for a promotion', () => {
       expect(String(early.json.warning)).toContain('1 of 1 steps have no result');
       await record(it.id, 's1');
       const now = await read(it.id);
-      const ok = await api('PATCH', `/api/items/${it.id}`, { status, actor: 'b', ifVersion: now.item.version });
+      const ok = await api('PATCH', `/api/items/${it.id}`, { status, blockedBy: 'release 2.4.0', actor: 'b', ifVersion: now.item.version });
       expect(ok.json.item.status).toBe(status);
       expect((await api('GET', '/api/projects/demo/audit')).json.total).toBe(0);
     });
@@ -240,4 +240,27 @@ test('every status has a colour on every surface that shows one', () => {
   for (const s of ['in-qa', 'awaiting-test', 'awaiting-production', 'planned']) {
     for (const on of ['button.filter', '.listrow', '.item', '.chip', 'select.status', '.link-status']) expect(css).toContain(`${on}.s-${s} {`);
   }
+});
+
+describe('accepted work names the release that ships it (v30)', () => {
+  test('both ends show the link, the page reads Awaiting promotion, and a missing release is warned and audited', async () => {
+    const release = await make({ title: 'Release 2.4.0', status: 'blocked', blockedBy: 'QA' });
+    const work = await make({ title: 'New list', status: 'awaiting-production', blockedBy: release.ref });
+    expect((await read(release.id)).links.waitedOnBy).toEqual([{ ref: work.ref, title: 'New list', status: 'awaiting-production' }]);
+    const at = async (id: string) => (await renderPage(handler, 'item.html', `/p/demo/i/${id}`)).byId('links').byClass('blocked-line').map((l) => l.textContent);
+    expect(await at(work.id)).toEqual([`Ships with: ${release.ref} Blocked`]);
+    expect(await at(release.id)).toEqual(['Blocked by: QA', `Ships: ${work.ref}`]);
+    expect((await (await handler(new Request(`http://localhost/api/items/${work.id}/brief`))).text())).toContain(`**Ships with:** ${release.ref}`);
+
+    const lost = await make({ title: 'No release', status: 'received' });
+    const res = await api('PATCH', `/api/items/${lost.id}`, { status: 'awaiting-production', actor: 'a', ifVersion: lost.version });
+    expect(res.json.warning).toContain('nothing says what carries it');
+    const rules = async () => (await api('GET', '/api/projects/demo/audit')).json.items.flatMap((i: any) => i.findings.map((f: any) => `${i.ref} ${f.rule}`));
+    expect(await rules()).toContain(`${lost.ref} promotion-without-carrier`);
+    expect(await rules()).not.toContain(`${work.ref} promotion-without-carrier`);
+
+    const now = (await read(release.id)).item;
+    await api('PATCH', `/api/items/${release.id}`, { status: 'complete', actor: 'a', ifVersion: now.version });
+    expect(await rules()).toContain(`${work.ref} waits-on-finished-work`);
+  });
 });

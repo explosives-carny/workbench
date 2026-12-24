@@ -1,6 +1,6 @@
 # Workbench — agent contract
 
-**Contract v29.** Vendor-neutral. Base URL `http://localhost:4317` (`WORKBENCH_PORT`
+**Contract v30.** Vendor-neutral. Base URL `http://localhost:4317` (`WORKBENCH_PORT`
 overrides). `GET /api` returns the version the server speaks; if it is not `29`,
 re-read this file — and if it is newer than the one your project was last
 worked under, run `wb audit <slug>` and bring your items into spec (see *When
@@ -64,6 +64,8 @@ wb reply <id> "…"                                  POST /api/items/<id>/messag
 wb reply <id> "Landed: …" --status complete        …same, with "status" — a reply that FINISHES work must carry one
 wb status <id> <status>                            PATCH /api/items/<id> {"status":"…","actor":"<you>","ifVersion":N}
 wb block <id|ref> "what it waits on"               PATCH /api/items/<id> {"status":"blocked","blockedBy":"…","actor":"<you>","ifVersion":N}
+wb await <id|ref> <release ref> [--test]           PATCH /api/items/<id> {"status":"awaiting-production","blockedBy":"<release ref>","actor":"<you>","ifVersion":N}
+wb promoted <release ref>                          POST /api/items/<id>/messages {"status":"complete",…} for each item it carried
 wb plan <id|ref> ["what it comes after"]            PATCH /api/items/<id> {"status":"planned","blockedBy":"…","actor":"<you>","ifVersion":N}
 wb due <id|ref> 2026-10-31|none                    PATCH /api/items/<id> {"dueAt":"2026-10-31"}   — to-do projects only; null clears
 wb priority <id|ref> high|medium|low|none          PATCH /api/items/<id> {"priority":"high"}      — to-do projects only; stored and returned as p1/p2/p3; null clears
@@ -267,6 +269,17 @@ neither. `wb board <slug> --status awaiting-production` is what the next release
 carries. An item that is not accepted yet, or has steps of its own to run after
 the release, is not one of these.
 
+**Accepted work names what ships it (v30).** `blockedBy` holds the ref of the
+release item, the one with the promotion's own steps: `wb await <ref> <release
+ref>`. The page then shows **Ships with** and that item's status, and the
+release item lists what it **Ships**. Put the version on the release item as a
+label (`2.4.0`); `wb await` copies it, so the version shows on each row and one
+click lists the release. When it is live, `wb promoted <release ref>` completes
+everything it carried. An accepted item that names nothing is warned and audited
+(`promotion-without-carrier`); one whose release is finished is audited as
+`waits-on-finished-work`. On the page `awaiting-production` reads **Awaiting
+promotion**.
+
 `deferred` is parked by agreement and may never come back. Filing planned or
 blocked work as deferred makes it read as abandoned.
 
@@ -450,7 +463,7 @@ running and being worked but somehow not marked as working?"
 
 **Accepted work waiting on a promotion is `awaiting-test` or
 `awaiting-production`, not `needs-qa` or `blocked` (v29).** Set it when you read
-the finished round, and `complete` when it lands. A write that
+the finished round, naming the release (`wb await`), and `complete` when it lands. A write that
 puts an item at `needs-qa` when every step already has a result still lands,
 but comes back with a warning, and the audit
 lists it as `qa-without-open-steps`; `blocked` on a release with every step
@@ -1008,7 +1021,7 @@ quiet window is set by the installation, never by this contract.
    is `complete`, the PR merged, the deploy live) is yours to move on.
    Then `planned`: one whose turn has come moves to `received`, unless the
    thread says the person starts it. After a promotion, move what it carried off
-   `awaiting-test` and `awaiting-production`.
+   `awaiting-test` and `awaiting-production` (`wb promoted <release ref>`).
 3. **Plan across the set.** Find the shared work (three items touching one
    file are one edit and one test run). Order by what unblocks what. Separate
    the answerable from the buildable and do the answers first — they are cheap
