@@ -428,8 +428,8 @@ describe('grouping', () => {
   it('puts every live task state under Open', () => {
     const open = STATUS_GROUPS.find((g) => g.id === 'open')!;
     // `todo` (v18) is open too, and only ever present on a to-do project.
-    expect(open.statuses).toEqual(['needs-decision', 'needs-qa', 'received', 'in-progress', 'blocked', 'todo']);
-    expect(STATUS_GROUPS.map((g) => g.label)).toEqual(['Open', 'Deferred', 'Documents', 'Archived']);
+    expect(open.statuses).toEqual(['needs-decision', 'needs-qa', 'in-qa', 'received', 'in-progress', 'blocked', 'awaiting-test', 'awaiting-production', 'todo']);
+    expect(STATUS_GROUPS.map((g) => g.label)).toEqual(['Open', 'Planned', 'Deferred', 'Documents', 'Archived']);
     // Every status lands in exactly one group, or a row would vanish from the board.
     const placed = STATUS_GROUPS.flatMap((g) => g.statuses);
     expect(placed.sort()).toEqual([...STATUSES].sort());
@@ -471,7 +471,7 @@ describe('grouping by whose move it is', () => {
   });
 
   it('puts the human first, then the agent, then what is waiting', () => {
-    expect(MOVE_GROUPS.map((g) => g.id)).toEqual(['yours', 'agent', 'waiting', 'deferred', 'documents', 'archived']);
+    expect(MOVE_GROUPS.map((g) => g.id)).toEqual(['yours', 'agent', 'waiting', 'planned', 'deferred', 'documents', 'archived']);
   });
 });
 
@@ -521,8 +521,8 @@ describe('the status split', () => {
   let store: Store;
   beforeEach(() => { store = freshStore(); });
 
-  it('has eleven distinct states', () => {
-    expect([...STATUSES]).toEqual(['needs-decision', 'needs-qa', 'received', 'in-progress', 'blocked', 'todo', 'deferred', 'active', 'archived', 'complete', 'cancelled']);
+  it('has fifteen distinct states', () => {
+    expect([...STATUSES]).toEqual(['needs-decision', 'needs-qa', 'in-qa', 'received', 'in-progress', 'blocked', 'awaiting-test', 'awaiting-production', 'planned', 'todo', 'deferred', 'active', 'archived', 'complete', 'cancelled']);
     expect(new Set(STATUSES).size).toBe(STATUSES.length);
   });
 
@@ -587,7 +587,7 @@ describe('kind and status', () => {
 
   it('splits the statuses with no overlap and no gaps', () => {
     expect(statusesFor('document')).toEqual(['active', 'archived']);
-    expect(statusesFor('issue')).toEqual(['needs-decision', 'needs-qa', 'received', 'in-progress', 'blocked', 'deferred', 'complete', 'cancelled']);
+    expect(statusesFor('issue')).toEqual(['needs-decision', 'needs-qa', 'in-qa', 'received', 'in-progress', 'blocked', 'awaiting-test', 'awaiting-production', 'planned', 'deferred', 'complete', 'cancelled']);
     // `todo` belongs to a to-do alone (v18); issue and document still split
     // everything else between them with no overlap.
     expect([...statusesFor('issue'), ...statusesFor('document'), 'todo'].sort()).toEqual([...STATUSES].sort());

@@ -1,7 +1,7 @@
 # Workbench — agent contract
 
-**Contract v28.** Vendor-neutral. Base URL `http://localhost:4317` (`WORKBENCH_PORT`
-overrides). `GET /api` returns the version the server speaks; if it is not `28`,
+**Contract v29.** Vendor-neutral. Base URL `http://localhost:4317` (`WORKBENCH_PORT`
+overrides). `GET /api` returns the version the server speaks; if it is not `29`,
 re-read this file — and if it is newer than the one your project was last
 worked under, run `wb audit <slug>` and bring your items into spec (see *When
 the contract version moves*).
@@ -19,13 +19,13 @@ date -u                                       # 0. note the clock, and pick this
                                               #    "session" on every write (wb: WB_SESSION, or your harness's session id)
 wb resolve "$(git remote get-url origin)"     # 1. which project is mine (falls back: settings.defaultProject, then ask)
 curl -s localhost:4317/api/settings           # 2. onboardedAt? agentNames? — sign as agentNames[<your tool>], else the tool name
-wb board <slug>                               # 3. the actionable set: received + in-progress, last message each
+wb board <slug>                               # 3. the actionable set: received + in-progress + in-qa, last message each
 ```
 
 Nothing at `received` → say so in one line. Never create items on a check-in.
 Do not read the board again until the check-in word — or, for a scheduled worker, until the condition in *The check-in word, in full* holds again.
 
-**Status is whose move it is.** An issue holds one of eight (so does a question
+**Status is whose move it is.** An issue holds one of twelve (so does a question
 set, `kind: "questions"` — see *Question sets*); a document (`kind:
 "document"`) holds `active` or `archived`, nothing else. (A project created
 with `mode: "todo"` holds to-dos instead of issues — see **To-do projects**;
@@ -34,12 +34,16 @@ nothing below changes for any other project.)
 | Status | Whose move | You set it when |
 |---|---|---|
 | `needs-decision` | theirs — choose | you ask |
-| `needs-qa` | theirs — check built work | you finish something they must approve, **steps attached** |
+| `needs-qa` | theirs — check built work; **nobody is running the steps** | you finish something they must approve, **steps attached** |
+| `in-qa` | whoever is running the steps — **a QA round is under way now** | **before** the first step: `wb claim` sets it. Recording a step sets it too |
 | `received` | yours — answer landed, nobody started | automatic on their reply; or you hand it back unfinished |
-| `in-progress` | yours — **claimed, working now** | **before** you start |
-| `blocked` | nobody's until the blocker clears — **will be done** | it is waiting on other work (a deploy, a merge, another item); name it in `blockedBy` |
+| `in-progress` | yours — **claimed, building now** | **before** you start |
+| `blocked` | nobody's until the blocker clears | it is **work in hand** and something outside it is in the way; name that in `blockedBy`, by ref when it is an item |
+| `awaiting-test` | nobody's until the promotion | QA is accepted and it is **not in test yet**; nothing is left but the promotion |
+| `awaiting-production` | nobody's until the promotion | QA is accepted and it is **not in production yet**; nothing is left but the promotion |
+| `planned` | nobody's yet — **agreed, not now** | it will be done and nobody is doing it now; `blockedBy` names what it comes after |
 | `deferred` | nobody's, on purpose | agreed, with the trigger that brings it back |
-| `complete` | done — **landed**, not typed | it is merged and running |
+| `complete` | done — **landed**, not typed | it is running where its users are (production, where there is one) |
 | `cancelled` | nobody's — **decided against**, will not be done | they say so, or you agree it; the reason goes in the thread |
 
 **Calls.** The `wb` command encodes every rule below (version check, retry on
@@ -47,7 +51,7 @@ nothing below changes for any other project.)
 for everything else.
 
 ```bash
-wb board <slug>                                    GET  /api/projects/<slug>?status=received,in-progress&messages=last
+wb board <slug>                                    GET  /api/projects/<slug>?status=received,in-progress,in-qa&messages=last
 wb show <id|ref>                                   GET  /api/items/<id-or-ref>   — a ref (WB-DEMO-14) works anywhere an id does
                                                    GET  /i/<id-or-ref>  — 302 to the item's page, any project, former keys too; every ref the page renders links here (v26)
 wb brief <id|ref>                                  GET  /api/items/<id-or-ref>/brief — the item as a self-contained Markdown brief for a second opinion; reads only
@@ -55,10 +59,12 @@ wb audit [slug]                                    GET  /api/projects/<slug>/aud
 wb ask <slug> '[{"title":"…?","context":"…","options":["A","B"],"recommended":["B"],"labels":["…"],"clientId":"…"}]'
                                                    POST /api/projects/<slug>/items     — an array files a set; clientId makes a retry safe
 wb claim <id> "what I am about to do"              PATCH /api/items/<id> {"status":"in-progress","actor":"<you>","session":"<id>","ifVersion":N} + a message
+                                                   …with "status":"in-qa" when what you claim is its open QA steps
 wb reply <id> "…"                                  POST /api/items/<id>/messages {"who":"agent","actor":"<you>","session":"<id>","text":"…"}
 wb reply <id> "Landed: …" --status complete        …same, with "status" — a reply that FINISHES work must carry one
 wb status <id> <status>                            PATCH /api/items/<id> {"status":"…","actor":"<you>","ifVersion":N}
 wb block <id|ref> "what it waits on"               PATCH /api/items/<id> {"status":"blocked","blockedBy":"…","actor":"<you>","ifVersion":N}
+wb plan <id|ref> ["what it comes after"]            PATCH /api/items/<id> {"status":"planned","blockedBy":"…","actor":"<you>","ifVersion":N}
 wb due <id|ref> 2026-10-31|none                    PATCH /api/items/<id> {"dueAt":"2026-10-31"}   — to-do projects only; null clears
 wb priority <id|ref> high|medium|low|none          PATCH /api/items/<id> {"priority":"high"}      — to-do projects only; stored and returned as p1/p2/p3; null clears
 wb todo <slug> "title" --due 2026-10-31 --priority high   POST /api/projects/<slug>/items {"title":"…","kind":"todo","dueAt":"…","priority":"…"} — to-do projects only
@@ -95,6 +101,8 @@ understood — usually a typo).
 2. **Claim before you start; move it off when you stop.** `in-progress` with
    your `actor` and `session` and a note saying what you are doing. A comment
    never claims — only a status change touches `updatedBy`/`updatedSession`.
+   **Running somebody's QA steps is work, and is claimed too**: `in-qa`, before
+   the first step. `wb claim` picks the right one of the two.
 3. **A finishing reply carries a status.** Without one, "landed" reads as a
    claim under your name, forever. The server warns; do not make it.
 4. **Sign every write with `actor` and `session`.** `actor` is the name a
@@ -133,7 +141,9 @@ understood — usually a typo).
    an agent could run it, so the sequence stays in one pair of hands. Record
    results one step at a time. When every step has a result the
    round is finished and the item goes back at `received`: signed off if all
-   passed, otherwise for the builder to review the notes.
+   passed, otherwise for the builder to review the notes. **The builder then
+   says where accepted work is, in the same sitting**: `awaiting-test`,
+   `awaiting-production` or `complete`.
 9. **Change this application by pull request — never by editing the running copy.**
    Branch, change it with tests, open a pull request documented in two
    registers (detail for an agent, a plain summary for a project manager),
@@ -222,21 +232,51 @@ deploy — the normal case for a pull request into their repository — it is
 worker who cannot merge records that step as `skip` with a note; the round
 still finishes and comes back at `received`, and the builder asks for the
 merge from there. If **you**
-still own landing it (CI is running, you will deploy after lunch), it is
-`received`, and the thread says what it waits on. Twenty-two built items were
+still own landing it and it has no accepted QA yet (CI is running, you will
+open it for QA after lunch), it is `received`, and the thread says what it waits
+on. Once QA is accepted and only the promotion is left, it is `awaiting-test` or
+`awaiting-production`, whoever does the promoting. Twenty-two built items were
 once filed at `received` under the old wording, and the board read as though
 nothing had happened.
 
 `deferred` never means "still waiting on them". Say in the thread what brings
 it back, or it is a question you gave up on.
 
-`blocked` is the status for committed work that cannot start yet because it
-waits on something else — a deploy, a merge, another item. Set it with
-`blockedBy` saying what (`wb block <id|ref> "WB-DEMO-14 merged"`; a ref to an item
-on this board is linked on screen). The difference from `deferred` is the whole
-point: blocked work **will be done**, deferred work is parked and may not come
-back. Filing blocked work as deferred makes it read as abandoned. Setting
-`blocked` with no `blockedBy` is accepted with a `warning`.
+`blocked` is for **work in hand** — being worked on, or being worked toward now
+— with something **outside it** in the way: another item, a merge, a person
+elsewhere, a delivery. Set it with `blockedBy` saying what (`wb block <id|ref>
+"WB-DEMO-14 merged"`). Setting `blocked` with no `blockedBy` is accepted with a
+`warning`. It is not for a turn that has not come, and not for a promotion.
+
+`planned` is agreed work whose turn has not come. Nothing is wrong and nobody is
+on it. `blockedBy` names what it comes after, when that is known (`wb plan
+<id|ref> "WB-DEMO-14"`). The test between the two: *would somebody be working on
+this today if the thing were out of the way?* Yes is `blocked`; no is `planned`.
+An item that waits only on planned or deferred work is planned as well: the
+write warns and the audit lists it (`blocked-on-future-work`). Before v29 most
+of one real board's `blocked` items were a roadmap, and the few that were stuck
+could not be found among them.
+
+`awaiting-test` and `awaiting-production` are finished work: QA is accepted and
+only the promotion is left. Which one is the **next** environment the work has
+to reach. On a project that checks work in test, accepted work goes straight to
+`awaiting-production`; one that checks on a branch goes to `awaiting-test`
+first. When the promotion lands, move every item it carried: on to
+`awaiting-production`, or to `complete`. A project with no environments uses
+neither. `wb board <slug> --status awaiting-production` is what the next release
+carries. An item that is not accepted yet, or has steps of its own to run after
+the release, is not one of these.
+
+`deferred` is parked by agreement and may never come back. Filing planned or
+blocked work as deferred makes it read as abandoned.
+
+**Links show at both ends.** Every ref in `blockedBy` links to its item with
+that item's status beside it, on this project or another. The item at the other
+end shows what it `Blocks` and what it is `Followed by`, and a read of an item
+returns both as `links: {waitsOn, waitedOnBy}`. Nothing to maintain: name the
+item by ref and both ends follow. When everything an item names is finished,
+the audit lists it (`waits-on-finished-work`): move it on. `blockedBy` holds 600
+characters, and a longer one is cut with a warning.
 
 `cancelled` is the end for an issue that **will not be done** — they decided
 against it, or the need went away. Before it existed such an issue had three
@@ -255,7 +295,11 @@ disappear that they have not answered.
 | Built; you still land it (CI, your deploy) | `received` — and say what it waits on |
 | Merged and running | `complete` |
 | They are doing it, not you | `needs-decision` |
-| Waiting on other work, will be done | `blocked` — `blockedBy` names it |
+| You are running its QA steps now | `in-qa` — claim first |
+| QA accepted, not in test yet | `awaiting-test` |
+| QA accepted, not in production yet | `awaiting-production` |
+| In hand, and something outside it is in the way | `blocked` — `blockedBy` names it |
+| Agreed, and nobody is doing it now | `planned` — `blockedBy` names what it comes after |
 | Parked by agreement, may not come back | `deferred` |
 | Decided against — will not be done | `cancelled` — reason in the thread |
 | A document people still work from | `active` |
@@ -292,7 +336,7 @@ appearing to take it — and cannot take it by commenting. (Every message used t
 repaint `updatedBy`; three stand-down notes on another agent's items once made
 them read as the commenter's.)
 
-On a check-in, an item at `in-progress` is one of these. `updatedSession` makes
+On a check-in, an item at `in-progress` or `in-qa` is one of these. `updatedSession` makes
 the first two exact; `updatedAt` against the clock you noted at session start
 settles the rest:
 
@@ -386,17 +430,35 @@ passed — signed off by <actor>"; whoever recorded the passes — a person, or 
 model doing the QA — is the sign-off, and you land and close. If any step is
 `fail` or `skip`, the board posts "QA round finished by <actor>: P pass, F fail,
 S skip. Not signed off." and you review the notes on the steps. Either way the
-item comes back to you. A round with an empty step stays at `needs-qa`. It
+item comes back to you. A round with an empty step stays where it is. It
 once stayed at QA on any skip, and finished rounds read as unchecked work.
 
-**A signed-off item waiting on a release is `blocked`, not `needs-qa` (v28).**
-Name the release in `blockedBy`, then set `complete` when it lands. A write that
+**A round that is running reads `in-qa` (v29).** Claim it before the first step
+(`wb claim <ref> "…"`, or PATCH `status: "in-qa"`), whoever owns the steps. An
+agent recording a result on an item at `needs-qa` moves it to `in-qa` by itself,
+so a forgotten claim lasts one step at most. When an agent has run its own steps
+of a mixed round and only the person's are left, the item goes back to
+`needs-qa`. A person ticking steps on the page changes no status. Stopping a
+round part way: set `needs-qa` again and say what is left. `in-progress` is for
+building; taking an item from `needs-qa` to `in-progress` with steps open is
+warned. A queue is not a round: an item waiting for a runner stays at
+`needs-qa`. Why: on 2026-12-24 an agent had rounds running on several items and
+every one still read QA. The rule said "claim before you start"; this section
+never said a round was work, and the board handed a finished round back only
+from `needs-qa`, which argued against claiming. The person asked, "How are these
+running and being worked but somehow not marked as working?"
+
+**Accepted work waiting on a promotion is `awaiting-test` or
+`awaiting-production`, not `needs-qa` or `blocked` (v29).** Set it when you read
+the finished round, and `complete` when it lands. A write that
 puts an item at `needs-qa` when every step already has a result still lands,
-but comes back with a warning naming `blocked` and `complete`, and the audit
-lists it as `qa-without-open-steps`. A real new round sends new steps with
+but comes back with a warning, and the audit
+lists it as `qa-without-open-steps`; `blocked` on a release with every step
+recorded is `blocked-on-promotion`. A real new round sends new steps with
 `"replaceChecks": true`. Why: on 2026-10-26 three signed-off items were set back
 to `needs-qa` by "held for the release" replies, and the person asked why
-finished QA was showing as waiting.
+finished QA was showing as waiting. `blocked` was the answer then, and it read
+as stuck.
 
 **A fail that blocks the rest ends the round.** If a failed step makes later
 steps impossible (nothing to click, nothing to judge), record each of those
@@ -939,11 +1001,14 @@ quiet window is set by the installation, never by this contract.
 1. Read the scoped project (or every project when unscoped). **Read everything
    before doing anything.**
 2. **The actionable set is every item at `received`, plus any stale claim at
-   `in-progress`.** Nothing else — a human replying moves an issue to
+   `in-progress` or `in-qa`.** Nothing else — a human replying moves an issue to
    `received` automatically, so the status is the signal. A document never
    reaches `received`; a comment on one is never itself actionable. Also
    look at `blocked` items: one whose blocker has cleared (the item it names
    is `complete`, the PR merged, the deploy live) is yours to move on.
+   Then `planned`: one whose turn has come moves to `received`, unless the
+   thread says the person starts it. After a promotion, move what it carried off
+   `awaiting-test` and `awaiting-production`.
 3. **Plan across the set.** Find the shared work (three items touching one
    file are one edit and one test run). Order by what unblocks what. Separate
    the answerable from the buildable and do the answers first — they are cheap

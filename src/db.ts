@@ -33,11 +33,15 @@ import { dirname } from 'path';
 // hid it behind the completed filter on the day it was written and made the
 // board's most-read material its least visible.
 //
-// What the seven now answer is "whose move is it, and what KIND of thing is it":
+// What they now answer is "whose move is it, and what KIND of thing is it":
 //   needs-decision  the human's, and it is a decision — nothing is built yet
 //   needs-qa        the human's, and the work is done — it needs checking
+//   in-qa           whoever is running the steps — a QA round is under way now
 //   received        the agent's — the answer has landed, nobody has started
 //   in-progress     the agent's — somebody has CLAIMED it and is working now
+//   awaiting-test        nobody's — QA accepted, waiting to be promoted to test
+//   awaiting-production  nobody's — QA accepted, waiting to be promoted to production
+//   planned         nobody's yet — agreed future work, not being done now
 //   deferred        nobody's, on purpose; revisit when something changes
 //   active          not a task: a document that is current and still referenced
 //   archived        not a task: a document superseded, kept for the record
@@ -68,11 +72,27 @@ import { dirname } from 'path';
 // existed, blocked work went to `deferred` for lack of anywhere better, and
 // read exactly like abandoned work, because `deferred` says "parked", not
 // "waiting". See `blockedBy` on Item for what it is waiting on.
+// `in-qa` (contract v29) is the claim on a QA round, as `in-progress` is the
+// claim on building. Before it, a round being worked right now and one nobody
+// had opened both read `needs-qa`, and the person watching the board could not
+// tell which. Recording a step enters it (see setCheck), so it does not depend
+// on the runner remembering.
+// `awaiting-test` and `awaiting-production` (contract v29) are finished,
+// accepted work that has not reached that environment yet. It used to be filed
+// as `blocked`, which reads as stuck, or as `complete`, which claims it landed.
+// Two statuses, not one, because "which environment is this in" is the question
+// somebody planning a release asks.
+// `planned` (contract v29) is agreed work whose turn has not come. `blocked`
+// had been holding it: two thirds of one real board read as stuck when it was
+// a roadmap, and the few items that really were stuck could not be found in it.
+// So `blocked` is now only for work somebody is on, or is trying to get to now,
+// with something outside it in the way. On `planned`, `blockedBy` names what it
+// comes after.
 // `todo` (contract v18) exists only on a to-do — an item in a project that
 // opted in with `mode: "todo"`. It is not one more point on the whose-move
 // scale and never means "waiting on the human": a to-do is the person's own
 // task, kept beside their decisions, and nobody else is asked to act on it.
-export const STATUSES = ['needs-decision', 'needs-qa', 'received', 'in-progress', 'blocked', 'todo', 'deferred', 'active', 'archived', 'complete', 'cancelled'] as const;
+export const STATUSES = ['needs-decision', 'needs-qa', 'in-qa', 'received', 'in-progress', 'blocked', 'awaiting-test', 'awaiting-production', 'planned', 'todo', 'deferred', 'active', 'archived', 'complete', 'cancelled'] as const;
 export type Status = (typeof STATUSES)[number];
 
 // Display labels. Short on purpose: these sit in a chip, a filter button and a
@@ -82,9 +102,13 @@ export type Status = (typeof STATUSES)[number];
 export const STATUS_LABELS: Record<Status, string> = {
   'needs-decision': 'Decision',
   'needs-qa': 'QA',
+  'in-qa': 'QA running',
   received: 'Received',
   'in-progress': 'Working',
   'blocked': 'Blocked',
+  'awaiting-test': 'Awaiting test',
+  'awaiting-production': 'Awaiting production',
+  planned: 'Planned',
   todo: 'To do',
   'deferred': 'Deferred',
   active: 'Active',
@@ -109,13 +133,19 @@ export const DOCUMENT_STATUSES: Status[] = ['active', 'archived'];
  */
 export const TODO_STATUSES: Status[] = ['todo', 'deferred', 'complete', 'cancelled'];
 
+/** The two halves of QA: waiting for somebody to run it, and being run. */
+export const QA_STATUSES: Status[] = ['needs-qa', 'in-qa'];
+
+/** Accepted work that has not reached the named environment yet. */
+export const PROMOTION_STATUSES: Status[] = ['awaiting-test', 'awaiting-production'];
+
 /** What a task moves through: everything but the document pair and `todo`. */
 export const ISSUE_STATUSES: Status[] = STATUSES.filter((s) => !DOCUMENT_STATUSES.includes(s) && s !== 'todo');
 
 /**
  * What an item IS, which decides which statuses it may hold.
  *
- *   issue    — something to decide or do: the five task states
+ *   issue    — something to decide or do: the task states
  *   document — something to read or work through: active or archived
  *   todo     — the person's own task, on a project with `mode: "todo"` only:
  *              todo, deferred, complete or cancelled (contract v18)
@@ -319,7 +349,10 @@ export const STATUS_GROUPS: { id: string; label: string; statuses: Status[] }[] 
   // its status chip and Blocked by line say what it waits on.
   // `todo` is open too; it only ever appears on a to-do project, where it is
   // the whole of Open.
-  { id: 'open', label: 'Open', statuses: ['needs-decision', 'needs-qa', 'received', 'in-progress', 'blocked', 'todo'] },
+  { id: 'open', label: 'Open', statuses: ['needs-decision', 'needs-qa', 'in-qa', 'received', 'in-progress', 'blocked', 'awaiting-test', 'awaiting-production', 'todo'] },
+  // Agreed, but not now: under the work in hand and above what is parked, so
+  // Open answers "what is moving" and a roadmap does not bury it.
+  { id: 'planned', label: 'Planned', statuses: ['planned'] },
   { id: 'deferred', label: 'Deferred', statuses: ['deferred'] },
   // Documents sit above Archived and below the work, because a current
   // reference is something you reach for while working rather than something
@@ -352,10 +385,12 @@ export const STATUS_GROUPS: { id: string; label: string; statuses: Status[] }[] 
 export const MOVE_GROUPS: { id: string; label: string; statuses: Status[] }[] = [
   // A to-do is its owner's, so on a to-do project it reads as Your move.
   { id: 'yours', label: 'Your move', statuses: ['needs-decision', 'needs-qa', 'todo'] },
-  { id: 'agent', label: 'With your agent', statuses: ['received', 'in-progress'] },
+  { id: 'agent', label: 'With your agent', statuses: ['received', 'in-progress', 'in-qa'] },
   // Blocked is nobody's until the blocker clears, so it reads last of the live
-  // groups rather than as something to act on.
-  { id: 'waiting', label: 'Waiting on something', statuses: ['blocked'] },
+  // groups rather than as something to act on. Accepted work waiting for its
+  // promotion is nobody's in the same way.
+  { id: 'waiting', label: 'Waiting on something', statuses: ['blocked', 'awaiting-test', 'awaiting-production'] },
+  { id: 'planned', label: 'Planned', statuses: ['planned'] },
   { id: 'deferred', label: 'Deferred', statuses: ['deferred'] },
   { id: 'documents', label: 'Documents', statuses: ['active'] },
   { id: 'archived', label: 'Archived', statuses: ['archived', 'complete', 'cancelled'] },
@@ -501,9 +536,14 @@ export function normaliseLabels(value: unknown): string[] {
   return out;
 }
 
-/** Trim and cap at 200 characters — long enough for a ref or a sentence, short enough to stay a line. */
+/**
+ * Long enough for a list of refs with a word on each. It was 200, and a release
+ * waiting on eight items lost the end of its list without a word (see
+ * blockedByCut in rules.ts, which says so now).
+ */
+export const BLOCKED_BY_LIMIT = 600;
 export function normaliseBlockedBy(value: unknown): string {
-  return typeof value === 'string' ? value.trim().slice(0, 200) : '';
+  return typeof value === 'string' ? value.trim().slice(0, BLOCKED_BY_LIMIT) : '';
 }
 
 function parseLabels(raw: unknown): string[] {
@@ -851,7 +891,7 @@ export type ItemInput = {
   status?: Status;
   kind?: Kind;
   section?: string;
-  /** See Item.blockedBy. Trimmed and capped at 200 characters on write. */
+  /** See Item.blockedBy. Trimmed and capped at BLOCKED_BY_LIMIT on write. */
   blockedBy?: string;
   /** See Item.dueAt. null clears it; anything that is not a real YYYY-MM-DD day is stored as null. */
   dueAt?: string | null;
@@ -1393,6 +1433,39 @@ export function inferBodyFormat(body: string | undefined | null): 'text' | 'mark
   return 'text';
 }
 
+/** An item as a link to it needs it: what it is called and where it stands. */
+export type LinkedItem = { ref: string | null; title: string; status: Status; named?: string };
+
+// A ref inside a sentence, with the edges the pages use (REF in public/md.js):
+// "WB-DEMO-6-backup" names nothing. resolveItem decides whether it is a real one.
+const REF_IN_TEXT = /(?<![\w/-])WB-[A-Z][A-Z0-9]{1,4}-[1-9][0-9]*(?![\w-])/gi;
+
+/**
+ * Where an item stands after one step of an unfinished round was recorded.
+ *
+ * An agent recording a step IS the round running, so `needs-qa` becomes `in-qa`
+ * without a second call to remember. The one exception is a mixed round: an
+ * agent that ran only its own steps and left the person's has nothing left to
+ * do, so the item goes back to waiting on the person. An agent that has itself
+ * recorded one of the person's steps is running the whole round and keeps it.
+ *
+ * A person ticking steps on the page moves nothing: they can see their own
+ * round, and a walkthrough left half done over lunch is still theirs to finish.
+ */
+export function qaStatusAfterStep(
+  status: Status,
+  checks: Check[],
+  checkId: string,
+  patch: { result?: Check['result']; by?: string }
+): Status {
+  if (!QA_STATUSES.includes(status) || !patch.result || !patch.by || patch.by === 'you') return status;
+  const isPersons = (c: Check) => c.owner !== 'agent';
+  const step = checks.find((c) => c.id === checkId)!;
+  const agentRunsPersonsSteps = checks.some((c) => isPersons(c) && c.result && c.by === patch.by);
+  const onlyPersonsLeft = checks.every((c) => c.result || isPersons(c));
+  return !isPersons(step) && onlyPersonsLeft && !agentRunsPersonsSteps ? 'needs-qa' : 'in-qa';
+}
+
 export class Store {
   constructor(private db: Database) {}
 
@@ -1700,6 +1773,37 @@ export class Store {
     return null;
   }
 
+  /** The items a line of text names by ref, on any project, each once, in order. */
+  linkedItems(text: string): LinkedItem[] {
+    const out = new Map<string, LinkedItem>();
+    for (const [token] of String(text || '').matchAll(REF_IN_TEXT)) {
+      const hit = this.resolveItem(token);
+      if (!hit) continue;
+      // `named` only when the text uses a former key, so a page can match its own token.
+      const named = token.toUpperCase();
+      out.set(hit.id, { ref: hit.ref, title: hit.title, status: hit.status, ...(named === hit.ref ? {} : { named }) });
+    }
+    return [...out.values()];
+  }
+
+  /**
+   * The other end of the same links: blocked and planned items whose blockedBy
+   * names this one. Derived on read, so the two ends cannot disagree. LIKE only
+   * narrows the rows; the exact match is by resolved ref, because WB-DEMO-1 is
+   * inside WB-DEMO-14 and a former key names the same item.
+   */
+  waitedOnBy(item: Item): LinkedItem[] {
+    const parsed = item.ref ? parseRef(item.ref) : null;
+    if (!parsed) return [];
+    const rows: any[] = this.db
+      .query("SELECT id, blocked_by FROM items WHERE status IN ('blocked', 'planned') AND id != ? AND blocked_by LIKE ? ORDER BY project_id != ?, project_id, seq")
+      .all(item.id, `%-${parsed.seq}%`, item.projectId);
+    return rows
+      .filter((r) => this.linkedItems(r.blocked_by).some((l) => l.ref === item.ref))
+      .map((r) => this.getItem(r.id)!)
+      .map((i) => ({ ref: i.ref, title: i.title, status: i.status }));
+  }
+
   createItem(projectId: string, input: ItemInput): Item {
     // Take the write lock before reading counters, avoiding lock upgrades between writers.
     const create = this.db.transaction(() => {
@@ -1923,7 +2027,13 @@ export class Store {
     }
     this.db
       .query('UPDATE items SET checks = ?, updated_at = ?, updated_by = ?, updated_session = ?, version = version + 1 WHERE id = ?')
-      .run(JSON.stringify(checks), now(), patch.by || '', patch.session || '', itemId);
+      .run(
+        JSON.stringify(checks), now(),
+        // On a running round these two say who is running it. A person ticking or
+        // annotating one step does not take the round over; the step keeps their name.
+        ...(current.status === 'in-qa' && (!patch.by || patch.by === 'you') ? [current.updatedBy, current.updatedSession] : [patch.by || '', patch.session || '']),
+        itemId
+      );
     // The last pass signs the item off. QA used to end in a status nobody had
     // set: every step recorded pass and the item sat at `needs-qa`, reading as
     // waiting on the human, until somebody noticed and moved it by hand. Sign-off
@@ -1938,7 +2048,7 @@ export class Store {
     // back. The builder reviews the results at `received`; nothing is signed off
     // unless every step passed, and the notes stay on the steps.
     const finished = checks.length > 0 && checks.every((c) => c.result);
-    if (recording && finished && isWorkKind(current.kind) && current.status === 'needs-qa') {
+    if (recording && finished && isWorkKind(current.kind) && QA_STATUSES.includes(current.status)) {
       const by = patch.by || 'you';
       const count = (r: string) => checks.filter((c) => c.result === r).length;
       const allPass = count('pass') === checks.length;
@@ -1948,9 +2058,16 @@ export class Store {
         session: patch.session,
         status: 'received',
         text: allPass
-          ? `All ${checks.length} steps passed — signed off by ${by}. Back to the builder to land and close.`
+          ? `All ${checks.length} steps passed — signed off by ${by}. Back to the builder to set where it stands: awaiting-test, awaiting-production or complete.`
           : `QA round finished by ${by}: ${count('pass')} pass, ${count('fail')} fail, ${count('skip')} skip. Not signed off. Back to the builder to review the results.`,
       });
+    } else if (recording && before.result && !next.result && PROMOTION_STATUSES.includes(current.status)) {
+      // A result taken back is a sign-off taken back: not accepted, so not waiting
+      // for a promotion.
+      this.db.query("UPDATE items SET status = 'needs-qa' WHERE id = ?").run(itemId);
+    } else if (recording && isWorkKind(current.kind)) {
+      const moved = qaStatusAfterStep(current.status, checks, checkId, patch);
+      if (moved !== current.status) this.db.query('UPDATE items SET status = ? WHERE id = ?').run(moved, itemId);
     }
     return this.getItem(itemId);
   }
@@ -2280,7 +2397,7 @@ export class Store {
   }
 
   counts(projectId: string): Record<Status, number> {
-    const out: Record<Status, number> = { 'needs-decision': 0, 'needs-qa': 0, received: 0, 'in-progress': 0, 'blocked': 0, todo: 0, 'deferred': 0, active: 0, archived: 0, complete: 0, cancelled: 0 };
+    const out = Object.fromEntries(STATUSES.map((s) => [s, 0])) as Record<Status, number>;
     const rows: any[] = this.db.query('SELECT status, COUNT(*) AS n FROM items WHERE project_id = ? GROUP BY status').all(projectId);
     for (const row of rows) if (row.status in out) out[row.status as Status] = row.n;
     return out;

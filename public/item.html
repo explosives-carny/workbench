@@ -18,7 +18,7 @@
       <h1 id="title">…</h1>
     </div>
     <div class="lede md" id="ctx"></div>
-    <p class="blocked-line" id="blocked" hidden></p>
+    <div id="links"></div>
     <div class="rule"></div>
   </header>
 
@@ -37,6 +37,9 @@
   document.getElementById('back').href = '/p/' + encodeURIComponent(slug);
 
   let item = null;
+  // What it waits on and what waits on it, each with its status (contract v29).
+  // Only a full read carries them; a write that returns the item keeps the last.
+  let links = null;
   let draft = '';
   let deferred = null;
   let lastSig = null;
@@ -52,6 +55,7 @@
       WB.localToday(), item.dueAt, item.priority,
       item.ref, item.version, item.status, item.choice, (item.messages || []).length, item.body.length,
       (item.checks || []).map((c) => c.id + c.result + c.note).join('|'),
+      links,
       (item.questions || []).map((q) => q.id + q.choice + q.answer + q.at).join('|'),
     ]);
   }
@@ -518,15 +522,7 @@
     // Context is Markdown, written like a reply: a single newline is a line
     // break (contract v20). md.js escapes everything before it formats.
     document.getElementById('ctx').innerHTML = MD(item.context || '', { breaks: true });
-    // Blocked by: any ref the board knows links, on whichever project it is.
-    const blockedEl = document.getElementById('blocked');
-    blockedEl.replaceChildren();
-    if (item.status === 'blocked' && item.blockedBy) {
-      blockedEl.append('Blocked by: ', WB.renderBlockedBy(item.blockedBy));
-      blockedEl.hidden = false;
-    } else {
-      blockedEl.hidden = true;
-    }
+    document.getElementById('links').replaceChildren(...WB.linkLines(item, links));
     // Section only. Status is the dropdown; the chosen option is the pressed
     // button. Neither needs restating in the masthead.
     // Section and the date it was raised. The date was nowhere on this page —
@@ -639,6 +635,7 @@
     await WB.refKeys();
     const data = await WB.get('/api/items/' + encodeURIComponent(itemId));
     item = data.item;
+    links = data.links;
     paint();
     scrollToQuestion();
   }

@@ -23,6 +23,14 @@
   --busy-soft: #e7eef7;
   --blocked: #8a4b62;    /* blocked — muted rose-brown: stuck, not urgent and not parked */
   --blocked-soft: #f6e9ee;
+  --qarun: #a01f7a;      /* in-qa — magenta: beside QA's violet, and somebody is on it now */
+  --qarun-soft: #fae8f4;
+  --atest: #4a5fb0;      /* awaiting-test — indigo */
+  --atest-soft: #e9ecf8;
+  --aprod: #4d6a12;      /* awaiting-production — olive: one step short of complete's green */
+  --aprod-soft: #eef3dd;
+  --plan: #7a5230;       /* planned — brown: agreed, not started, not parked */
+  --plan-soft: #f5ebe1;
   --park: #4a5a6b;       /* deferred — slate */
   --park-soft: #eaeef2;
   --live: #12665f;       /* active — teal, a document still in use */
@@ -57,6 +65,8 @@
     --busy: #7fb3e8; --busy-soft: #15202c;
     --busy: #7fb3e8; --busy-soft: #15202c;
   --blocked: #d599b1; --blocked-soft: #2b1d22;
+  --qarun: #ee8fcb; --qarun-soft: #321a2a; --atest: #a3b1f0; --atest-soft: #1c2035; --aprod: #b4cc6a; --aprod-soft: #222814;
+  --plan: #d3ad86; --plan-soft: #2a2018;
   --park: #9fb3c8; --park-soft: #1d242b;
     --live: #6ec4b8; --live-soft: #142826;
     --gone: #9aa0a8; --gone-soft: #24262a;
@@ -77,6 +87,8 @@
   --qa: #b79bea; --qa-soft: #241c33;
   --wait: #d9b45c; --wait-soft: #2b2415;
   --blocked: #d599b1; --blocked-soft: #2b1d22;
+  --qarun: #ee8fcb; --qarun-soft: #321a2a; --atest: #a3b1f0; --atest-soft: #1c2035; --aprod: #b4cc6a; --aprod-soft: #222814;
+  --plan: #d3ad86; --plan-soft: #2a2018;
   --park: #9fb3c8; --park-soft: #1d242b;
   --ok: #6fc292; --ok-soft: #17291f;
 }
@@ -226,6 +238,10 @@ button.filter.s-needs-qa { color: var(--qa); background: var(--qa-soft); }
 button.filter.s-received { color: var(--wait); background: var(--wait-soft); }
 button.filter.s-in-progress { color: var(--busy); background: var(--busy-soft); }
 button.filter.s-blocked { color: var(--blocked); background: var(--blocked-soft); }
+button.filter.s-in-qa { color: var(--qarun); background: var(--qarun-soft); }
+button.filter.s-awaiting-test { color: var(--atest); background: var(--atest-soft); }
+button.filter.s-awaiting-production { color: var(--aprod); background: var(--aprod-soft); }
+button.filter.s-planned { color: var(--plan); background: var(--plan-soft); }
 /* A to-do (v18) is the person's own task, not anybody's move: plain ink, so
    the due chip beside it carries the urgency and the status stays quiet. */
 button.filter.s-todo { color: var(--ink-2); background: var(--rule-2); }
@@ -263,6 +279,10 @@ button.viewtoggle:disabled { opacity: .4; cursor: default; border-color: var(--r
 .listrow.s-received { border-left: 3px solid var(--wait); }
 .listrow.s-in-progress { border-left: 3px solid var(--busy); }
 .listrow.s-blocked { border-left: 3px solid var(--blocked); }
+.listrow.s-in-qa { border-left: 3px solid var(--qarun); }
+.listrow.s-awaiting-test { border-left: 3px solid var(--atest); }
+.listrow.s-awaiting-production { border-left: 3px solid var(--aprod); }
+.listrow.s-planned { border-left: 3px solid var(--plan); }
 .listrow.s-todo { border-left: 3px solid var(--ink-2); }
 .listrow.s-deferred { border-left: 3px solid var(--park); }
 .listrow.s-active { border-left: 3px solid var(--live); }
@@ -318,6 +338,9 @@ button.labelfilter {
 button.labelfilter:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .lr-meta { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; flex: 1 0 100%; }
+/* Labels start under the ref (the toggle's width plus the row's gap) and push
+   the rest of the line to the right. */
+.lr-labels { display: flex; flex-wrap: wrap; gap: 6px; margin-right: auto; padding-left: 36px; }
 .lr-who { font-size: 10.5px; color: var(--faint); white-space: nowrap; }
 .lr-who.you { color: var(--you); }
 .lr-choice {
@@ -402,6 +425,10 @@ pre.doc {
 .item.s-received { border-left: 3px solid var(--wait); }
 .item.s-in-progress { border-left: 3px solid var(--busy); }
 .item.s-blocked { border-left: 3px solid var(--blocked); }
+.item.s-in-qa { border-left: 3px solid var(--qarun); }
+.item.s-awaiting-test { border-left: 3px solid var(--atest); }
+.item.s-awaiting-production { border-left: 3px solid var(--aprod); }
+.item.s-planned { border-left: 3px solid var(--plan); }
 .item.s-todo { border-left: 3px solid var(--ink-2); }
 .item.s-deferred { border-left: 3px solid var(--park); }
 .item.s-active { border-left: 3px solid var(--live); }
@@ -414,7 +441,24 @@ pre.doc {
    mono the chip uses, with a quiet underline that firms up on hover. */
 .ref-link { font-family: var(--mono); font-size: .94em; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 2px; }
 .ref-link:hover, .ref-link:focus-visible { color: var(--accent); text-decoration-color: currentColor; }
-.blocked-ref, .ref-link.blocked-ref { color: var(--blocked); text-decoration: underline; }
+.blocked-line.s-planned { color: var(--plan); }
+.blocked-ref, .ref-link.blocked-ref { color: inherit; text-decoration: underline; white-space: nowrap; }
+.link-status { font-family: var(--mono); font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; }
+.link-status.s-needs-decision { color: var(--you); }
+.link-status.s-needs-qa { color: var(--qa); }
+.link-status.s-in-qa { color: var(--qarun); }
+.link-status.s-received { color: var(--wait); }
+.link-status.s-in-progress { color: var(--busy); }
+.link-status.s-blocked { color: var(--blocked); }
+.link-status.s-awaiting-test { color: var(--atest); }
+.link-status.s-awaiting-production { color: var(--aprod); }
+.link-status.s-planned { color: var(--plan); }
+.link-status.s-todo { color: var(--ink-2); }
+.link-status.s-deferred { color: var(--park); }
+.link-status.s-active { color: var(--live); }
+.link-status.s-archived { color: var(--gone); }
+.link-status.s-complete { color: var(--ok); }
+.link-status.s-cancelled { color: var(--gone); }
 .chip {
   margin-left: auto; font-family: var(--mono); font-size: 9.5px; letter-spacing: .1em;
   text-transform: uppercase; padding: 3px 8px; border-radius: 3px; white-space: nowrap;
@@ -425,6 +469,10 @@ pre.doc {
 .chip.s-received { color: var(--wait); background: var(--wait-soft); }
 .chip.s-in-progress { color: var(--busy); background: var(--busy-soft); }
 .chip.s-blocked { color: var(--blocked); background: var(--blocked-soft); }
+.chip.s-in-qa { color: var(--qarun); background: var(--qarun-soft); }
+.chip.s-awaiting-test { color: var(--atest); background: var(--atest-soft); }
+.chip.s-awaiting-production { color: var(--aprod); background: var(--aprod-soft); }
+.chip.s-planned { color: var(--plan); background: var(--plan-soft); }
 .chip.s-todo { color: var(--ink-2); background: var(--rule-2); }
 .chip.s-deferred { color: var(--park); background: var(--park-soft); }
 .chip.s-active { color: var(--live); background: var(--live-soft); }
@@ -496,6 +544,10 @@ select.status.s-needs-qa { color: var(--qa); background: var(--qa-soft); }
 select.status.s-received { color: var(--wait); background: var(--wait-soft); }
 select.status.s-in-progress { color: var(--busy); background: var(--busy-soft); }
 select.status.s-blocked { color: var(--blocked); background: var(--blocked-soft); }
+select.status.s-in-qa { color: var(--qarun); background: var(--qarun-soft); }
+select.status.s-awaiting-test { color: var(--atest); background: var(--atest-soft); }
+select.status.s-awaiting-production { color: var(--aprod); background: var(--aprod-soft); }
+select.status.s-planned { color: var(--plan); background: var(--plan-soft); }
 select.status.s-todo { color: var(--ink-2); background: var(--rule-2); }
 select.status.s-deferred { color: var(--park); background: var(--park-soft); }
 select.status.s-active { color: var(--live); background: var(--live-soft); }

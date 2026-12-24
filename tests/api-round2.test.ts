@@ -258,7 +258,7 @@ describe('QA sign-off', () => {
   test('recording the last pass posts the sign-off and hands the item back at received', async () => {
     const it = await item('acme', { status: 'needs-qa', checks: [{ id: 's1', label: '1.' }, { id: 's2', label: '2.' }] });
     const one = await api('PATCH', `/api/items/${it.id}/checks/s1`, { result: 'pass', actor: 'qa-bot' });
-    expect(one.json.item.status).toBe('needs-qa');
+    expect(one.json.item.status).toBe('in-qa');
     const two = await api('PATCH', `/api/items/${it.id}/checks/s2`, { result: 'pass', actor: 'qa-bot' });
     expect(two.json.item.status).toBe('received');
     const last = two.json.item.messages.at(-1);
@@ -271,7 +271,7 @@ describe('QA sign-off', () => {
     const it = await item('acme', { status: 'needs-qa', checks: [{ id: 's1', label: '1.' }, { id: 's2', label: '2.' }, { id: 's3', label: '3.' }] });
     await api('PATCH', `/api/items/${it.id}/checks/s1`, { result: 'pass', actor: 'qa-bot' });
     const mid = await api('PATCH', `/api/items/${it.id}/checks/s2`, { result: 'skip', note: 'merge is the dev’s', actor: 'qa-bot' });
-    expect(mid.json.item.status).toBe('needs-qa');
+    expect(mid.json.item.status).toBe('in-qa');
     const res = await api('PATCH', `/api/items/${it.id}/checks/s3`, { result: 'fail', note: 'card never showed', actor: 'qa-bot' });
     expect(res.json.item.status).toBe('received');
     const last = res.json.item.messages.at(-1);

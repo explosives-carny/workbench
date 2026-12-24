@@ -1,6 +1,6 @@
 // The needs-qa with every step recorded: a finished round set back to QA
 // reads as unchecked work. The write lands with a warning naming where the
-// item belongs (blocked on the release, or complete).
+// item belongs (awaiting its promotion, or complete).
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { openDb, Store } from '../src/db.ts';
 import { createHandler } from '../src/app.ts';
@@ -59,14 +59,14 @@ async function checkedIssue(results: ('pass' | 'fail' | null)[]): Promise<any> {
 }
 
 describe('needs-qa with no open steps', () => {
-  test('a reply that sets a signed-off item back to needs-qa lands with a warning naming blocked and complete', async () => {
+  test('a reply that sets a signed-off item back to needs-qa lands with a warning naming the promotion statuses and complete', async () => {
     const item = await checkedIssue(['pass', 'pass']);
     expect(item.status).toBe('received');
     const res = await api('POST', `/api/items/${item.id}/messages`, { text: 'QA passed; held for the release.', status: 'needs-qa', author: 'builder' });
     expect(res.status).toBe(201);
     expect(res.json.item.status).toBe('needs-qa');
     expect(String(res.json.warning)).toContain('every step already has a result');
-    expect(String(res.json.warning)).toContain('"blocked" with blockedBy');
+    expect(String(res.json.warning)).toContain('"awaiting-test" or "awaiting-production"');
   });
 
   test('a PATCH to needs-qa on a fully recorded item warns', async () => {
@@ -78,15 +78,16 @@ describe('needs-qa with no open steps', () => {
 
   test('needs-qa with an open step does not warn', async () => {
     const item = await checkedIssue(['pass', null]);
-    expect(item.status).toBe('needs-qa');
+    expect(item.status).toBe('in-qa');
     const res = await api('POST', `/api/items/${item.id}/messages`, { text: 'Step 2 is ready to run.', status: 'needs-qa', author: 'builder' });
     expect(String(res.json.warning ?? '')).not.toContain('every step already has a result');
   });
 
-  test('blocked on the release does not warn, and the audit lists only the needs-qa case', async () => {
+  test('awaiting production does not warn, and the audit lists only the needs-qa case', async () => {
     const item = await checkedIssue(['pass']);
-    const ok = await api('PATCH', `/api/items/${item.id}`, { status: 'blocked', blockedBy: 'release 1.15.0', actor: 'builder', ifVersion: item.version });
-    expect(String(ok.json.warning ?? '')).not.toContain('every step already has a result');
+    const ok = await api('PATCH', `/api/items/${item.id}`, { status: 'awaiting-production', actor: 'builder', ifVersion: item.version });
+    expect(ok.json.item.status).toBe('awaiting-production');
+    expect(ok.json.warning).toBeUndefined();
     let audit = await api('GET', '/api/audit');
     expect(JSON.stringify(audit.json)).not.toContain('qa-without-open-steps');
     await api('PATCH', `/api/items/${item.id}`, { status: 'needs-qa', actor: 'builder', ifVersion: ok.json.item.version });

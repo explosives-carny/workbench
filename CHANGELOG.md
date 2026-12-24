@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- On a board, an item's labels now start at the left, under its number.
+- The board now says what each kind of waiting is. **QA running** marks an item
+  whose steps somebody is working through right now; it turns on by itself when
+  an agent records a step. **Awaiting test** and **Awaiting production** mark
+  accepted work that only needs its promotion. **Planned** marks agreed future
+  work, in its own group under Open. **Blocked** is left for work in hand with
+  something outside in the way.
+- Linked items show at both ends. A Blocked by line shows each linked item's
+  status, and the other item shows what it blocks and what follows it. A long
+  Blocked by line is no longer cut short without a word (contract v29).
 - Every item reference is a link. Wherever an item is named by its reference
   (`WB-DEMO-14`) — in a decision's explanation, a reply, a document, a
   question, a title, a QA step, a "Blocked by" line — the reference is now a

@@ -19,9 +19,13 @@ import { STATUS_LABELS, isAnswered, type Item, type Message, type Project, type 
 const STATUS_MEANING: Record<Status, string> = {
   'needs-decision': 'waiting on the person to choose; nothing is built yet',
   'needs-qa': 'built, and waiting on a check before it is signed off',
+  'in-qa': 'built, and the check is being run now',
   received: 'the person has answered; the agent has not started on it',
   'in-progress': 'an agent is working on it now',
   blocked: 'committed work that cannot start until something else is done',
+  'awaiting-test': 'checked and accepted; not in the test environment yet',
+  'awaiting-production': 'checked and accepted; not in production yet',
+  planned: 'agreed future work; nobody is doing it now',
   todo: "open on the person's own to-do list",
   deferred: 'parked on purpose; it may or may not come back',
   active: 'a reference document people still work from',
@@ -298,6 +302,7 @@ function threadSection(messages: Message[], tally: { count: number }): string[] 
 function standing(item: Item): string[] {
   const lines = ['## Where it stands', '', `- **Status:** ${STATUS_LABELS[item.status]}: ${STATUS_MEANING[item.status]}.`];
   if (item.status === 'blocked') lines.push(`- **Blocked by:** ${item.blockedBy || 'not stated'}`);
+  else if (item.status === 'planned') { if (item.blockedBy) lines.push(`- **Comes after:** ${item.blockedBy}`); }
   else if (item.blockedBy) lines.push(`- **Was blocked by:** ${item.blockedBy}`);
   if (item.choice) {
     lines.push(`- **Chosen so far:** ${item.choice}. A message from the person after that click overrides it.`);
