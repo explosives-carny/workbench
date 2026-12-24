@@ -562,8 +562,44 @@
     const meta = document.createElement('div');
     meta.className = 'lr-meta';
 
-    // Priority and due date lead the meta cluster: on a to-do board they are
-    // what you scan the rows for. Both are absent (no empty chip) when unset.
+    // Labels sit on the row because that is where the relationship is useful —
+    // seeing that three rows share one is the whole point, and it is invisible
+    // if you have to open each item to find out. Clickable: reading a label and
+    // wanting only that label is one gesture, not a trip to a filter menu. Only
+    // the first two show as chips — a row with six labels used to push the
+    // title down to a sliver just to display all of them — and the rest fold
+    // into a "+N" chip naming them in its title=.
+    // They lead the line at the left, under the ref, so the eye runs down one
+    // edge; everything else on the line keeps to the right.
+    const labels = item.labels || [];
+    const labelGroup = document.createElement('div');
+    labelGroup.className = 'lr-labels';
+    for (const label of labels.slice(0, 2)) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'lr-label mono' + (labelFilter === label ? ' on' : '');
+      chip.textContent = label;
+      chip.title = labelFilter === label ? 'Clear this label filter' : 'Show only items labelled ' + label;
+      chip.addEventListener('click', (e) => {
+        e.preventDefault();
+        labelFilter = labelFilter === label ? null : label;
+        saveLabelFilter();
+        safeRender(true);
+      });
+      labelGroup.appendChild(chip);
+    }
+    const hiddenLabels = labels.slice(2);
+    if (hiddenLabels.length) {
+      const more = document.createElement('span');
+      more.className = 'lr-label mono lr-more';
+      more.textContent = '+' + hiddenLabels.length;
+      more.title = hiddenLabels.join(', ');
+      labelGroup.appendChild(more);
+    }
+    if (labels.length) meta.appendChild(labelGroup);
+
+    // Priority and due date lead the right-hand cluster: on a to-do board they
+    // are what you scan the rows for. Both are absent (no empty chip) when unset.
     const prio = WB.priorityChip(item.priority);
     if (prio) meta.appendChild(prio);
     const due = WB.dueChip(item, today);
@@ -577,37 +613,6 @@
       doc.textContent = 'document';
       meta.appendChild(doc);
     }
-    // Labels sit on the row because that is where the relationship is useful —
-    // seeing that three rows share one is the whole point, and it is invisible
-    // if you have to open each item to find out. Clickable: reading a label and
-    // wanting only that label is one gesture, not a trip to a filter menu. Only
-    // the first two show as chips — a row with six labels used to push the
-    // title down to a sliver just to display all of them — and the rest fold
-    // into a "+N" chip naming them in its title=.
-    const labels = item.labels || [];
-    for (const label of labels.slice(0, 2)) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'lr-label mono' + (labelFilter === label ? ' on' : '');
-      chip.textContent = label;
-      chip.title = labelFilter === label ? 'Clear this label filter' : 'Show only items labelled ' + label;
-      chip.addEventListener('click', (e) => {
-        e.preventDefault();
-        labelFilter = labelFilter === label ? null : label;
-        saveLabelFilter();
-        safeRender(true);
-      });
-      meta.appendChild(chip);
-    }
-    const hiddenLabels = labels.slice(2);
-    if (hiddenLabels.length) {
-      const more = document.createElement('span');
-      more.className = 'lr-label mono lr-more';
-      more.textContent = '+' + hiddenLabels.length;
-      more.title = hiddenLabels.join(', ');
-      meta.appendChild(more);
-    }
-
     // The three things the roll-up exists to show, compacted: a relative time
     // ("3m", "5h", "2d", then a short date) rather than a full timestamp, and
     // the short name rather than the full session signature — both crowded

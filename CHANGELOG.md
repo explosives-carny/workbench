@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On a board, an item's labels now start at the left, under its number.
 - The board now says what each kind of waiting is. **QA running** marks an item
   whose steps somebody is working through right now; it turns on by itself when
   an agent records a step. **Awaiting test** and **Awaiting production** mark
