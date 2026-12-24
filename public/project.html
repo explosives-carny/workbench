@@ -160,6 +160,16 @@
   const drafts = {};
   let deferred = null;
   let items = [];
+  // The same links the item page gets from the server, worked out from the rows
+  // already here; a ref on another project stays a plain link.
+  function linksOnBoard(item) {
+    const names = (text) => (String(text || '').toUpperCase().match(/\bWB-[A-Z0-9]+-\d+\b/g) || []);
+    const named = names(item.blockedBy);
+    return {
+      waitsOn: items.filter((i) => i.ref && named.includes(i.ref)),
+      waitedOnBy: items.filter((i) => i.id !== item.id && (i.status === 'blocked' || i.status === 'planned') && names(i.blockedBy).includes(item.ref)),
+    };
+  }
   // The project itself, for groupBy. Held rather than re-read per render.
   let project = null;
   // The viewer's calendar day, refreshed with every signature check; due bands
@@ -678,12 +688,7 @@
       card.appendChild(ctx);
     }
 
-    if (item.status === 'blocked' && item.blockedBy) {
-      const bl = document.createElement('p');
-      bl.className = 'blocked-line';
-      bl.append('Blocked by: ', WB.renderBlockedBy(item.blockedBy));
-      card.appendChild(bl);
-    }
+    for (const line of WB.linkLines(item, linksOnBoard(item))) card.appendChild(line);
 
     if (item.kind === 'questions') card.appendChild(questionsHost(item));
 

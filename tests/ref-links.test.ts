@@ -132,9 +132,9 @@ describe('server: writes warn, the audit lists, /i/<ref> redirects', () => {
     return { status: res.status, json, text, headers: res.headers };
   };
 
-  test('the contract is v28', async () => {
-    expect(CONTRACT_VERSION).toBe('28');
-    expect((await call('GET', '/api')).json.contractVersion).toBe('28');
+  test('the contract is v29', async () => {
+    expect(CONTRACT_VERSION).toBe('29');
+    expect((await call('GET', '/api')).json.contractVersion).toBe('29');
     expect((await call('GET', '/api')).json.routes.some((r: string) => r.includes('/i/<id-or-ref>'))).toBe(true);
   });
 
@@ -239,8 +239,8 @@ describe('the pages link refs in titles, labels and blocked-by lines, across pro
     expect(page.win.MD.refKeys).toEqual(new Set(['BD', 'OT']));
     expect(anchors(page.byId('title'))).toEqual([['WB-OT-1', '/i/WB-OT-1']]);
     expect(page.byId('title').textContent).toBe('Follow-up to WB-OT-1');
-    expect(anchors(page.byId('blocked'))).toEqual([['WB-OT-1', '/i/WB-OT-1']]);
-    expect(page.byId('blocked').byClass('blocked-ref').length).toBe(1);
+    expect(anchors(page.byId('links'))).toEqual([['WB-OT-1', '/i/WB-OT-1']]);
+    expect(page.byId('links').byClass('blocked-ref').length).toBe(1);
     // Markdown fields go through md.js: the harness keeps innerHTML as text,
     // so the anchor is asserted on the rendered string instead.
     const ctx = page.win.MD('Continues WB-BD-1 and WB-OT-1; WB-ZZ-9 is not ours.', { breaks: true });

@@ -42,7 +42,7 @@ Segment further only when the answer is genuinely different:
 | `kind` | is this a task or something to read | exactly one |
 | `labels` | how does this relate to other items | any number, including none |
 
-Rows group by status: **Open · Deferred · Documents · Archived**. Newest activity
+Rows group by status: **Open · Planned · Deferred · Documents · Archived**. Newest activity
 first within each group, and a group with nothing visible does not appear at all.
 
 That is deliberately the shape of the question a board is for. "What is waiting
@@ -65,7 +65,8 @@ maintenance, not an admission of failure.
 
 `PATCH /api/projects/<slug> {"groupBy":"move"}` keeps every row where it is and
 splits Open into **Your move** (`needs-decision`, `needs-qa`), **With your
-agent** (`received`, `in-progress`) and **Waiting on something** (`blocked`).
+agent** (`received`, `in-progress`, `in-qa`) and **Waiting on something**
+(`blocked`, `awaiting-test`, `awaiting-production`).
 Below Open nothing changes.
 
 The default deliberately does not do this: a piece of work moves between groups
@@ -537,7 +538,8 @@ reset, a laptop closing — and the reply has already been read, the item alread
 says `received`, and the thing that was going to act on it is gone. Nothing on
 the board is wrong, exactly; it just quietly describes work nobody is doing.
 
-So: **claim it before starting.** Set `in-progress` with your own name, and post
+So: **claim it before starting.** Set `in-progress` with your own name — or
+`in-qa`, when the work is running somebody's QA steps — and post
 a message saying what you are about to do. The status makes the claim visible and
 the message makes it recoverable — by somebody else, or by you after a reset,
 with none of the context you had a minute ago.
@@ -577,9 +579,10 @@ the one doing it. `received` claims you are working; if they are, the move is
 theirs and the status is `needs-decision` or `needs-qa`, whether or not you
 intend to help.
 
-The other easy mistake is parking work that is merely waiting. Work that will
-be done once something else lands — a deploy, a merge, another item — is
-`blocked`, with `blockedBy` naming what it waits on. `deferred` is for work
+The other easy mistake is one word for every kind of waiting. Work in hand with
+something outside in the way is `blocked`, with `blockedBy` naming it. Accepted
+work that only needs its promotion is `awaiting-test` or `awaiting-production`.
+Agreed work whose turn has not come is `planned`. `deferred` is for work
 parked by agreement that may not come back. The failure that produced this
 rule (2026-09-23): an item waiting on a deploy was filed as `deferred` with a
 trigger, and the person reading the board took it as abandoned. At every

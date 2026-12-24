@@ -17,7 +17,7 @@ import {
 } from './db.ts';
 import { join } from 'path';
 import {
-  blockedWithoutReason, qaWithoutOpenSteps, titleWarning, recommendationRefusal, lacksRecommendation, MISSING_RECOMMENDATION,
+  blockedWithoutReason, blockedOnPromotion, promotionWithOpenSteps, qaClaimedAsBuild, blockedByCut, waitingOnNothingLive, qaWithoutOpenSteps, titleWarning, recommendationRefusal, lacksRecommendation, MISSING_RECOMMENDATION,
   convertRecommendedSuffix, noOptionsWarning, recommendedInTextWarning, unownedStepsWarning, auditItems,
   wallOfTextWarning, escapedNewlineWarning, pointerOptionWarning, refLinkWarning,
   questionWithoutRecommendation, emptyQuestionSetWarning, longQuestionSetHint, questionFormatFindings,
@@ -32,7 +32,7 @@ import { ImageStore, ImageRefused, imageHeaders, imageTooLarge, MAX_IMAGE_REQUES
  * discovering it when a request is refused. The server keeps accepting older
  * spellings regardless; the number is for the writer, not the server.
  */
-export const CONTRACT_VERSION = '28';
+export const CONTRACT_VERSION = '29';
 
 export type HandlerOptions = {
   /** Directory the static UI is served from. */
@@ -461,7 +461,7 @@ function finishedWithoutStatus(who: string, text: string, status: Status | undef
   if (after === 'complete' || after === 'archived' || after === 'active') return undefined;
   if (!FINISHED_WORDS.test(text)) return undefined;
   return `this reply reads as if the work is finished but carried no status, so the item stays "${after}" under your name. ` +
-    `If it landed, send status "complete"; if it needs their eyes, "needs-qa"; if it is their call now, "needs-decision".`;
+    `If it landed, send status "complete"; if it is accepted and waits for a promotion, "awaiting-test" or "awaiting-production"; if it needs their eyes, "needs-qa"; if it is their call now, "needs-decision".`;
 }
 
 const ROUTES = [
@@ -591,7 +591,7 @@ async function handleApi(store: Store, opts: HandlerOptions, req: Request, url: 
   // Read-only: it names the rule and the fix, and the agent that owns each
   // project makes the change (AGENTS.md, "When the contract version moves").
   if (parts[0] === 'audit' && parts.length === 1 && method === 'GET') {
-    const projects = store.listProjects(false).map((p) => ({ slug: p.slug, name: p.name, items: auditItems(itemsForAudit(store, p.id)) }));
+    const projects = store.listProjects(false).map((p) => ({ slug: p.slug, name: p.name, items: auditItems(itemsForAudit(store, p.id), (t) => store.linkedItems(t)) }));
     return json(ctx, { ok: true, contractVersion: CONTRACT_VERSION, total: projects.reduce((n, p) => n + p.items.length, 0), projects });
   }
 
@@ -792,7 +792,7 @@ async function handleApi(store: Store, opts: HandlerOptions, req: Request, url: 
     }
 
     if (parts[2] === 'audit' && parts.length === 3 && method === 'GET') {
-      const items = auditItems(itemsForAudit(store, project.id));
+      const items = auditItems(itemsForAudit(store, project.id), (t) => store.linkedItems(t));
       return json(ctx, { ok: true, contractVersion: CONTRACT_VERSION, total: items.length, items });
     }
 
@@ -859,6 +859,7 @@ async function handleApi(store: Store, opts: HandlerOptions, req: Request, url: 
         for (const item of created) {
           const warning = blockedWithoutReason(item);
           if (warning) warnings.push(warning);
+          warnings.push(...statusWarnings(store, item.status, item));
           const titleWarn = titleWarning(item);
           if (titleWarn) warnings.push(titleWarn);
           const ownerWarn = unownedStepsWarning(item);
@@ -889,7 +890,10 @@ async function handleApi(store: Store, opts: HandlerOptions, req: Request, url: 
     const owner = store.getProjectById(item.projectId);
 
     if (parts.length === 2) {
-      if (method === 'GET') return json(ctx, { ok: true, item });
+      if (method === 'GET') {
+        const links = { waitsOn: store.linkedItems(item.blockedBy), waitedOnBy: store.waitedOnBy(item) };
+        return json(ctx, { ok: true, item, links });
+      }
       if (method === 'PATCH') {
         const body = await readJson(req);
         const patch = asItemInput(body, false);
@@ -954,8 +958,7 @@ async function handleApi(store: Store, opts: HandlerOptions, req: Request, url: 
           }
           const blockedWarning = updated ? blockedWithoutReason(updated) : undefined;
           if (blockedWarning) warnings.push(blockedWarning);
-          const qaWarn = updated && patch.status !== undefined ? qaWithoutOpenSteps(updated) : undefined;
-          if (qaWarn) warnings.push(qaWarn);
+          if (updated && (patch.status !== undefined || patch.blockedBy !== undefined)) warnings.push(...statusWarnings(store, item.status, updated, body.blockedBy));
           const titleWarn = updated ? titleWarning(updated) : undefined;
           if (titleWarn) warnings.push(titleWarn);
           const ownerWarn = updated && (patch.checks !== undefined || patch.status !== undefined) ? unownedStepsWarning(updated) : undefined;
@@ -1133,7 +1136,7 @@ async function handleApi(store: Store, opts: HandlerOptions, req: Request, url: 
           finishedWithoutStatus(who, body.text, status, after.status),
           ...formatWarnings,
           archivedProjectWarning(owner),
-          status !== undefined ? qaWithoutOpenSteps(after) : undefined,
+          ...(status !== undefined ? statusWarnings(store, item.status, after) : []),
           reopensWithout ? `this decision has options and no recommended — PATCH /api/items/${item.id} {"recommended":["<one of the options>"]}` : undefined,
           // The message lands (it never conflicts), but a status this kind of
           // item cannot hold is not applied. Said rather than dropped, naming
@@ -1170,6 +1173,19 @@ export function crossSiteRefusal(req: Request, url: URL, extra: string[] = []): 
   const allowed = [url.origin, ...extra.map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean)];
   if (allowed.includes(origin.replace(/\/+$/, ''))) return undefined;
   return `this write came from ${origin}; the board takes browser writes only from its own pages (${url.origin}). Set WORKBENCH_ORIGINS to allow another host.`;
+}
+
+// What a status says against what the item holds, for every write that sets one.
+// `before` is where the item stood, so a claim can be told from a build.
+function statusWarnings(store: Store, before: Status, item: Item, sentBlockedBy?: unknown): string[] {
+  return [
+    blockedByCut(sentBlockedBy),
+    qaWithoutOpenSteps(item),
+    qaClaimedAsBuild(before, item),
+    promotionWithOpenSteps(item),
+    blockedOnPromotion(item),
+    waitingOnNothingLive(item, store.linkedItems(item.blockedBy))?.message,
+  ].filter(Boolean) as string[];
 }
 
 // The audit reads list rows, which carry no body; a Markdown document is

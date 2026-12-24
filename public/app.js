@@ -6,12 +6,19 @@ window.WB = (function () {
   const STATUS_LABELS = {
     'needs-decision': 'Decision',
     'needs-qa': 'QA',
+    // A QA round somebody is running right now (contract v29).
+    'in-qa': 'QA running',
     received: 'Received',
     'in-progress': 'Working',
     // Committed work waiting on something that is not a decision: a deploy,
     // another item, a merge. It WILL be done — unlike deferred, which is
     // parked on purpose and may never come back.
     'blocked': 'Blocked',
+    // QA accepted; only the promotion is left (contract v29).
+    'awaiting-test': 'Awaiting test',
+    'awaiting-production': 'Awaiting production',
+    // Agreed future work, not being done now (contract v29).
+    planned: 'Planned',
     // A to-do's open state, on a to-do project only (contract v18).
     todo: 'To do',
     'deferred': 'Deferred',
@@ -230,7 +237,9 @@ window.WB = (function () {
   // label, a question label, a blocked-by line: text nodes and anchors only,
   // so nothing in `text` is ever parsed as markup. Same regex and same
   // key rule as md.js, so a ref reads the same wherever it is.
-  function renderRefs(text, className) {
+  // `known` maps a ref to the item it names ({title, status}); a ref found in it
+  // gets the title on hover and its status beside it.
+  function renderRefs(text, className, known) {
     const frag = document.createDocumentFragment();
     if (!text) return frag;
     // A page without md.js (the gallery) has no ref regex: text as it is.
@@ -247,6 +256,15 @@ window.WB = (function () {
         a.href = window.MD.refHref(match[1], match[5]);
         a.textContent = match[0];
         frag.appendChild(a);
+        const hit = known && known[match[0].toUpperCase()];
+        if (hit) {
+          a.title = hit.title;
+          const st = document.createElement('span');
+          st.className = 'link-status s-' + hit.status;
+          st.textContent = STATUS_LABELS[hit.status] || hit.status;
+          frag.appendChild(document.createTextNode(' '));
+          frag.appendChild(st);
+        }
       } else {
         frag.appendChild(document.createTextNode(match[0]));
       }
@@ -259,8 +277,33 @@ window.WB = (function () {
   // Blocked by: once only a ref on the same project linked, because the link
   // was built from the slug. With /i/<REF> any project's ref lands, so the
   // only rule left is the one every ref follows: the key must be on the board.
-  function renderBlockedBy(text) {
-    return renderRefs(text, 'ref-link blocked-ref mono');
+  function renderBlockedBy(text, known) {
+    return renderRefs(text, 'ref-link blocked-ref mono', known);
+  }
+
+  // The lines that tie an item to others: what it waits on or comes after, and
+  // what waits on it. Every linked item carries its own status, in its own
+  // colour, so "is that still in the way" is answered without opening it.
+  // `links` is what the server derived; the board has only its own rows, so it
+  // passes the ones it knows and a ref it cannot place stays a plain link.
+  function linkLines(item, links) {
+    const known = {};
+    for (const l of (links && links.waitsOn) || []) if (l.ref) known[l.ref] = l;
+    const back = (links && links.waitedOnBy) || [];
+    const lines = [];
+    const line = (label, status, content) => {
+      const p = document.createElement('p');
+      p.className = 'blocked-line s-' + status;
+      p.append(label + ': ', content);
+      lines.push(p);
+    };
+    if (item.blockedBy && item.status === 'blocked') line('Blocked by', 'blocked', renderBlockedBy(item.blockedBy, known));
+    if (item.blockedBy && item.status === 'planned') line('After', 'planned', renderBlockedBy(item.blockedBy, known));
+    for (const [status, label] of [['blocked', 'Blocks'], ['planned', 'Followed by']]) {
+      const refs = back.filter((l) => l.status === status && l.ref).map((l) => l.ref);
+      if (refs.length) line(label, status, renderBlockedBy(refs.join(', ')));
+    }
+    return lines;
   }
 
   // A ref may sit inside something clickable — an expanded card's header, a
@@ -897,6 +940,7 @@ window.WB = (function () {
     refKeys,
     renderRefs,
     renderBlockedBy,
+    linkLines,
     STATUSES: Object.keys(STATUS_LABELS),
     get: (p) => req('GET', p),
     post: (p, b) => req('POST', p, b),

@@ -1,7 +1,7 @@
 // The rules the contract states about an item's shape, in one place, so the
 // warnings a write gets and the audit of what is already stored cannot drift
 // apart. Pure functions over an item; nothing here reads or writes the store.
-import { normaliseRecommended, isWorkKind, type Item, type Kind, type Status, type Question } from './db.ts';
+import { normaliseRecommended, isWorkKind, QA_STATUSES, PROMOTION_STATUSES, BLOCKED_BY_LIMIT, type LinkedItem, type Item, type Kind, type Status, type Question } from './db.ts';
 
 // A blocked item with nothing named reads exactly like the failure blocked
 // exists to fix: work that looks abandoned. Warned, not refused — refusing the
@@ -22,9 +22,63 @@ export function blockedWithoutReason(item: { status: Status; blockedBy: string }
 // finished QA showed as waiting. Warned, not refused: the status still lands,
 // and the warning names where the item belongs.
 export function qaWithoutOpenSteps(item: { kind: Kind; status: Status; checks: { result?: string | null }[] }): string | undefined {
-  if (!isWorkKind(item.kind) || item.status !== 'needs-qa' || !item.checks.length) return undefined;
+  if (!isWorkKind(item.kind) || !QA_STATUSES.includes(item.status) || !item.checks.length) return undefined;
   if (item.checks.some((c) => !c.result)) return undefined;
-  return 'status is "needs-qa" but every step already has a result, so nothing is left to run. Waiting on a release or other work: "blocked" with blockedBy. Landed: "complete". A new round: send new steps with "replaceChecks": true.';
+  return `status is "${item.status}" but every step already has a result, so nothing is left to run. Accepted and not promoted yet: "awaiting-test" or "awaiting-production". Landed: "complete". A new round: send new steps with "replaceChecks": true.`;
+}
+
+// Accepted work waiting for a promotion has its own two statuses (contract
+// v29). Judged only when the item's own QA is finished and what it waits on
+// names a release, because `blocked` is still right for a finished check that
+// waits on a person, a device or another item.
+const PROMOTION_WORDS = /\b(releases?|promot(e|ed|ion)|production|deploy(ed|ment)?)\b/i;
+export function blockedOnPromotion(item: { kind: Kind; status: Status; blockedBy: string; checks: { result?: string | null }[] }): string | undefined {
+  if (!isWorkKind(item.kind) || item.status !== 'blocked' || !item.checks.length || item.checks.some((c) => !c.result)) return undefined;
+  if (!PROMOTION_WORDS.test(item.blockedBy)) return undefined;
+  return 'QA is finished and this waits only on a promotion — use "awaiting-test" or "awaiting-production". Keep "blocked" if it waits on something else.';
+}
+
+// The cap is applied by the store; this is what tells the writer.
+export function blockedByCut(sent: unknown): string | undefined {
+  if (typeof sent !== 'string' || sent.trim().length <= BLOCKED_BY_LIMIT) return undefined;
+  return `blockedBy was cut at ${BLOCKED_BY_LIMIT} characters (${sent.trim().length} sent) — name the items by ref and put the explanation in a message`;
+}
+
+// `blocked` is for work in hand with something outside in the way; work whose
+// turn has not come is `planned` (contract v29). What the item waits on gives
+// it away: something nobody is doing now cannot be what holds up live work.
+// And when everything it names is finished, nothing is in the way at all.
+// Only the refs are judged: "WB-DEMO-4 live for 30 days" may still be waiting,
+// so the finished case asks for a look and does not say the status is wrong.
+const NOT_NOW: Status[] = ['planned', 'deferred'];
+export function waitingOnNothingLive(item: { kind: Kind; status: Status }, waitsOn: LinkedItem[]): Finding | undefined {
+  if (!isWorkKind(item.kind) || !['blocked', 'planned'].includes(item.status) || !waitsOn.length) return undefined;
+  const names = waitsOn.map((l) => l.ref).join(', ');
+  if (waitsOn.every((l) => FINISHED.includes(l.status))) {
+    return { rule: 'waits-on-finished-work', message: `everything it names is finished (${names}) — move it on, or say in blockedBy what it still waits for` };
+  }
+  if (item.status === 'blocked' && waitsOn.every((l) => NOT_NOW.includes(l.status))) {
+    return { rule: 'blocked-on-future-work', message: `it waits only on work nobody is doing now (${names}) — that makes this "planned" too, with blockedBy naming what it comes after` };
+  }
+  return undefined;
+}
+
+// The two promotion statuses claim QA is accepted, so an open step contradicts
+// them.
+export function promotionWithOpenSteps(item: { kind: Kind; status: Status; checks: { result?: string | null }[] }): string | undefined {
+  if (!isWorkKind(item.kind) || !PROMOTION_STATUSES.includes(item.status)) return undefined;
+  const open = item.checks.filter((c) => !c.result).length;
+  if (!open) return undefined;
+  return `status is "${item.status}", which says QA is accepted, but ${open} of ${item.checks.length} steps have no result — "needs-qa" until they do`;
+}
+
+// `in-progress` is building; running the QA steps is `in-qa`. Warned when a
+// write takes an item from waiting-for-QA to in-progress with steps still open,
+// which is what an agent does when it claims the round out of habit.
+export function qaClaimedAsBuild(before: Status, item: { kind: Kind; status: Status; checks: { result?: string | null }[] }): string | undefined {
+  if (!isWorkKind(item.kind) || before !== 'needs-qa' || item.status !== 'in-progress') return undefined;
+  if (!item.checks.some((c) => !c.result)) return undefined;
+  return 'status is "in-progress", which means building, and QA steps are still open — if you are running them, use "in-qa".';
 }
 
 // A title is a headline, not the body (AGENTS.md rule 7). Warned, not refused
@@ -118,7 +172,7 @@ export function recommendedInTextWarning(options: string[] | undefined): string 
 // owners existed, so nothing is lost — but the board cannot tell the person
 // which QA is theirs until every step says.
 export function unownedStepsWarning(item: { kind: Kind; status: Status; checks: { owner: string }[] }): string | undefined {
-  if (!isWorkKind(item.kind) || item.status !== 'needs-qa') return undefined;
+  if (!isWorkKind(item.kind) || !QA_STATUSES.includes(item.status)) return undefined;
   const unowned = item.checks.filter((c) => !c.owner).length;
   if (!unowned) return undefined;
   return `${unowned} of ${item.checks.length} steps have no owner and count as human QA — set "owner":"human" or "agent" on each`;
@@ -296,18 +350,22 @@ export function pointerOptionWarning(options: string[] | undefined, context: str
 export type Finding = { rule: string; message: string };
 const FINISHED: Status[] = ['complete', 'cancelled', 'archived'];
 
-export function auditItem(item: Item): Finding[] {
+export function auditItem(item: Item, linked: (text: string) => LinkedItem[] = () => []): Finding[] {
   if (FINISHED.includes(item.status)) return [];
   const out: Finding[] = [];
   const add = (rule: string, message: string | undefined) => { if (message) out.push({ rule, message }); };
   if (lacksRecommendation(item)) add('decision-without-recommendation', MISSING_RECOMMENDATION);
   add('recommended-in-text', recommendedInTextWarning(item.options));
-  if (isWorkKind(item.kind) && item.status === 'needs-qa' && !item.checks.length) {
-    add('qa-without-steps', 'needs-qa with no steps — attach checks:[{"label":"…","owner":"human"|"agent"}]');
+  if (isWorkKind(item.kind) && QA_STATUSES.includes(item.status) && !item.checks.length) {
+    add('qa-without-steps', item.status + ' with no steps — attach checks:[{"label":"…","owner":"human"|"agent"}]');
   }
   add('qa-unowned-steps', unownedStepsWarning(item));
   add('qa-without-open-steps', qaWithoutOpenSteps(item));
   add('blocked-without-reason', blockedWithoutReason(item));
+  add('blocked-on-promotion', blockedOnPromotion(item));
+  const idle = waitingOnNothingLive(item, linked(item.blockedBy));
+  if (idle) out.push(idle);
+  add('promotion-with-open-steps', promotionWithOpenSteps(item));
   add('title-reads-like-a-body', titleWarning(item));
   add('context-wall-of-text', wallOfTextWarning('context', item.context));
   add('context-escaped-newlines', escapedNewlineWarning('context', item.context));
@@ -323,8 +381,8 @@ export function auditItem(item: Item): Finding[] {
   return out;
 }
 
-export function auditItems(items: Item[]) {
+export function auditItems(items: Item[], linked?: (text: string) => LinkedItem[]) {
   return items
-    .map((item) => ({ id: item.id, ref: item.ref, title: item.title, status: item.status, updatedBy: item.updatedBy, findings: auditItem(item) }))
+    .map((item) => ({ id: item.id, ref: item.ref, title: item.title, status: item.status, updatedBy: item.updatedBy, findings: auditItem(item, linked) }))
     .filter((row) => row.findings.length);
 }

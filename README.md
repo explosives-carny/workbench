@@ -89,7 +89,11 @@ Every item is one of two kinds, and the kind decides the statuses it can hold.
 
 An **issue** is something to decide or do, and its status answers *whose move is
 it*: **Decision** (yours, and nothing is built yet), **QA** (yours, the work is
-built and needs checking), **Received** (the agent has it), **Deferred** (parked
+built and needs checking), **QA running**
+(somebody is running those steps now), **Received** (the agent has it),
+**Working** (an agent is on it now), **Blocked** (in hand, with something outside
+in the way), **Awaiting test** and **Awaiting production** (accepted, only the
+promotion is left), **Planned** (agreed, not now), **Deferred** (parked
 on purpose, waiting on neither), **Complete**, **Cancelled** (decided against,
 will not be done — it files with the finished work).
 
@@ -104,7 +108,7 @@ becomes one. It is **Active** while people still work from it and **Archived**
 once it has been superseded. Filing a document as "complete" to get it off the
 board is how the most-read material ends up hidden on the day it was written.
 
-Rows group by **Open · Deferred · Documents · Archived**, newest activity first,
+Rows group by **Open · Planned · Deferred · Documents · Archived**, newest activity first,
 and a group with nothing visible in it does not appear. Finished work and
 superseded documents are hidden by default, because a board showing everything
 ever decided stops answering the only question it is for.
@@ -169,7 +173,7 @@ wb reply <id> "Landed: ..." --status complete
 The same three over plain HTTP, for anything without a shell:
 
 ```bash
-curl -s 'localhost:4317/api/projects/<slug>?status=received,in-progress&messages=last'
+curl -s 'localhost:4317/api/projects/<slug>?status=received,in-progress,in-qa&messages=last'
 curl -s localhost:4317/api/projects/<slug>/items -H 'content-type: application/json' \
   -d '[{"title":"Deploy?","context":"...","options":["Do it","Hold"],"recommended":["Do it"],"clientId":"r1-deploy"}]'
 curl -s localhost:4317/api/items/<id>/messages -H 'content-type: application/json' \

@@ -197,15 +197,16 @@ const HELP = `wb — the workbench board from a shell (${BASE})
   wb projects                              every project with counts
   wb key <slug> <KEY>                      set a project's display key
   wb resolve <repo-or-path>                the project for a repository (or exit 1)
-  wb board <slug> [--all] [--status a,b]   the actionable set: received + in-progress (--all: everything)
+  wb board <slug> [--all] [--status a,b]   the actionable set: received + in-progress + in-qa (--all: everything)
   wb audit [slug]                          live items out of spec with the current contract (no slug: every project)
   wb show <id|ref>                         one item, full thread and body
   wb brief <id|ref>                        the item as a self-contained Markdown brief, for a second opinion
   wb ask <slug> <json|file|->              create items; an array files a whole set; give each a clientId to make retries safe
   wb reply <id|ref> <text> [--status s]    post a reply; a finishing reply MUST carry --status
-  wb claim <id|ref> [<text>]               set in-progress with your name and say what you are about to do
+  wb claim <id|ref> [<text>]               claim it: in-progress, or in-qa when it is at needs-qa with open steps
   wb status <id|ref> <status>              change the status (reads the version, retries once on 409)
   wb block <id|ref> <what it waits on>     set status blocked and blockedBy (reads the version, retries once on 409)
+  wb plan <id|ref> [<what it comes after>] set status planned: agreed future work, not being done now
   wb due <id|ref> <YYYY-MM-DD|none>        to-dos only: set or clear the due date (status is untouched)
   wb priority <id|ref> <high|medium|low|none>  to-dos only: set or clear the priority (p1|p2|p3 also work)
   wb todo <slug> <title> [--due YYYY-MM-DD] [--priority high|medium|low]   add a to-do to a to-do project
@@ -250,7 +251,7 @@ async function main() {
     if (!json.ok) fail(json.error);
     const lines = json.projects.map((p: any) => p.mode === 'todo'
       ? `${p.slug.padEnd(24)} ${(p.key || '-').padEnd(6)} to-do list  open ${p.counts.todo}  deferred ${p.counts.deferred}`
-      : `${p.slug.padEnd(24)} ${(p.key || '-').padEnd(6)} decision ${p.counts['needs-decision']}  qa ${p.counts['needs-qa']}  received ${p.counts.received}  working ${p.counts['in-progress']}  ${p.repos?.length ? `repos: ${p.repos.join(', ')}` : ''}`);
+      : `${p.slug.padEnd(24)} ${(p.key || '-').padEnd(6)} decision ${p.counts['needs-decision']}  qa ${p.counts['needs-qa']}  running ${p.counts['in-qa']}  received ${p.counts.received}  working ${p.counts['in-progress']}  awaiting test ${p.counts['awaiting-test']}  awaiting production ${p.counts['awaiting-production']}  ${p.repos?.length ? `repos: ${p.repos.join(', ')}` : ''}`);
     out(flags, lines.join('\n') || '(no projects)', json.projects);
     return;
   }
@@ -277,7 +278,7 @@ async function main() {
 
   if (cmd === 'board') {
     const slug = args[0] || fail('usage: wb board <slug>');
-    const status = typeof flags.status === 'string' ? flags.status : flags.all ? '' : 'received,in-progress';
+    const status = typeof flags.status === 'string' ? flags.status : flags.all ? '' : 'received,in-progress,in-qa';
     const q = status ? `?status=${encodeURIComponent(status)}&messages=last` : '?messages=last';
     const { json } = await call('GET', `/api/projects/${slug}${q}`);
     if (!json.ok) fail(json.error);
@@ -317,6 +318,8 @@ async function main() {
       i.priority ? `priority: ${priorityWord(i.priority)}` : null,
       i.options?.length ? `options: ${i.options.join(' | ')}` : null,
       i.recommended?.length ? `recommended: ${i.recommended.join(' | ')}` : null,
+      i.blockedBy && i.status === 'blocked' ? `blocked by: ${i.blockedBy}` : i.blockedBy && i.status === 'planned' ? `after:   ${i.blockedBy}` : null,
+      ...['waitsOn', 'waitedOnBy'].map((k) => json.links?.[k]?.length ? `${k === 'waitsOn' ? 'names' : 'waited on by'}: ${json.links[k].map((l: any) => `${l.ref} (${l.status})`).join(', ')}` : null),
       i.choice ? `choice:  ${i.choice}` : null,
       `context: ${i.context}`,
       i.qa ? `qa:      ${i.qa}${i.qaWaitingOn ? ` (open steps: ${i.qaWaitingOn})` : ''}` : null,
@@ -463,13 +466,26 @@ async function main() {
     return;
   }
 
+  if (cmd === 'plan') {
+    const id = args[0] || fail('usage: wb plan <id|ref> [<what it comes after>]');
+    const after = args.slice(1).join(' ');
+    const item = await patchItem(id, { status: 'planned', ...(after ? { blockedBy: after } : {}) }, await actor(flags));
+    out(flags, `${item.status} v${item.version}  ${item.title}${item.blockedBy ? `  after: ${item.blockedBy}` : ''}`, item);
+    return;
+  }
+
   if (cmd === 'claim') {
     const id = args[0] || fail('usage: wb claim <id> [<what you are about to do>]');
     const who = await actor(flags);
-    const item = await patchItem(id, { status: 'in-progress' }, who);
+    // Claiming a round is not claiming a build: an item waiting for QA with steps
+    // still open is claimed as `in-qa`, so nobody has to pick the right word.
+    const { json } = await call('GET', `/api/items/${encodeURIComponent(id)}`);
+    if (!json.ok) fail(json.error);
+    const runsQa = ['needs-qa', 'in-qa'].includes(json.item.status) && (json.item.checks || []).some((c: any) => !c.result);
+    const item = await patchItem(id, { status: runsQa ? 'in-qa' : 'in-progress' }, who);
     const text = args.slice(1).join(' ') || 'Picking this up.';
     await call('POST', `/api/items/${encodeURIComponent(id)}/messages`, { who: 'agent', actor: who, session: session(), text: `Picking this up: ${text}` });
-    out(flags, `in-progress v${item.version + 1}  ${item.title}`, item);
+    out(flags, `${item.status} v${item.version}  ${item.title}`, item);
     return;
   }
 
